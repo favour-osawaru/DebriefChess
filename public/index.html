@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Debrief Chess — Game Review</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact, a coach who only speaks when it has something true to say
+   IDEA: a walnut tournament board on a quiet desk, with a scorecard beside it
+   PICTURE: the board itself, large, with engine arrows and a win-chance strip
+   COLOUR and TYPE: walnut board, near-white / graphite ground, ink buttons; grade colours carry symbols too. Geist.
+   LAYOUT: board left, coach right; on phones board on top, coach card under it, controls pinned to the thumb */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f6f5f2,#111213);--card:light-dark(#ffffff,#1b1c1e);--ink:light-dark(#151619,#f1f1ef);
+ --muted:light-dark(#66676d,#a2a3a9);--line:light-dark(#e4e2dc,#2b2c30);--soft:light-dark(#efede8,#232427);
+ --sqL:light-dark(#ecdfc7,#cbb998);--sqD:light-dark(#a8815d,#87664a);--coordL:#8a6748;--coordD:#f3e7d2;
+ --best:#2e9a5b;--bestDeep:#1f7a45;--mistDeep:#b4520f;--good:#5e6b61;--inaccText:light-dark(#7a5c00,#f2c94c);--mistText:light-dark(#a8480c,#f5a066);--blundText:light-dark(#b42318,#ff8f85);--inacc:#d9a300;--mist:#e2701d;--blund:#d23b2f;--forced:#8b8f99;
+ --wfill:light-dark(#ffffff,#e9e8e4);--bfill:light-dark(#2a2b2f,#000000)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;font-feature-settings:"tnum" 1}
+button,select,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:8px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:12px;padding:12px max(4vw,16px);padding-top:max(12px,env(safe-area-inset-top));border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:20}
+.brand{margin:0;display:flex;align-items:center;gap:9px;font-weight:700;font-size:18px;letter-spacing:-.01em;flex:none}
+.brand svg{width:26px;height:26px}
+.meta{flex:1;color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn:hover{background:var(--soft)}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.primary:hover{opacity:.9}
+.btn.ghost{background:transparent;border-color:transparent}
+.btn[disabled]{opacity:.4;cursor:default}
+
+/* layout */
+.app{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);gap:clamp(20px,3vw,40px);max-width:1240px;margin:0 auto;padding:clamp(16px,3vw,32px) max(4vw,16px) 40px}
+.stage{position:sticky;top:84px;align-self:start;display:flex;flex-direction:column;gap:10px}
+.player{display:flex;align-items:center;gap:10px;min-height:32px;font-size:15px}
+.player .dot{width:12px;height:12px;border-radius:50%;border:1px solid var(--muted);flex:none}
+.player .name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.player .elo,.player .mat{color:var(--muted);font-size:14px}
+.player .you{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--muted)}
+.player .acc{margin-left:auto;font-size:14px;font-weight:600}
+.boardrow{display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px;align-items:stretch}
+.evalbar{position:relative;border-radius:7px;overflow:hidden;background:var(--bfill);box-shadow:inset 0 0 0 1px var(--line)}
+.evalbar .fill{position:absolute;left:0;right:0;bottom:0;background:var(--wfill);transition:height .35s ease}
+.flipped .evalbar .fill{bottom:auto;top:0}
+.boardwrap{position:relative;aspect-ratio:1;width:100%;max-width:min(100%,calc(100vh - 372px));min-width:260px;touch-action:pan-y}
+#board{width:100%;height:100%;display:block;border-radius:10px;box-shadow:0 1px 0 rgba(0,0,0,.06),0 10px 30px -12px rgba(0,0,0,.35)}
+.evaltext{font-size:14px;color:var(--muted);display:flex;gap:10px;align-items:center;justify-content:space-between}
+.evaltext b{color:var(--ink);font-weight:600}
+.controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:8px}
+.controls .btn{padding:0 10px}
+.controls svg{width:20px;height:20px}
+
+/* coach */
+.coach{display:flex;flex-direction:column;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+.now h2{margin:0;font-size:24px;line-height:1.15;font-weight:650;letter-spacing:-.01em;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:3px 10px;border-radius:99px;color:#fff;background:var(--good);letter-spacing:0}
+.badge.best{background:var(--bestDeep)}.badge.inaccuracy{background:var(--inacc);color:#241a00}.badge.mistake{background:var(--mistDeep)}.badge.blunder{background:var(--blund)}.badge.forced{background:var(--forced)}.badge.pending{background:var(--soft);color:var(--muted)}.badge.line{background:var(--ink);color:var(--bg)}
+.now p{margin:10px 0 0;font-size:17px;line-height:1.5}
+.ask{display:flex;flex-direction:column;gap:6px;padding:14px;margin:-4px -4px 16px;border-radius:14px;background:var(--soft)}.ask span{color:var(--muted);font-size:15px}.ask .row{margin-top:6px}.ask .btn{flex:1;min-width:0}.ask .btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ask .dot{width:12px;height:12px;border-radius:50%;border:1px solid var(--muted);flex:none}
+.now .lead{font-size:19px;font-weight:600;margin-top:12px}.now .score{color:var(--muted);font-size:16px;margin-top:4px}
+.now h4{margin:16px 0 6px;font-size:13px;font-weight:600;color:var(--muted)}
+.why{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.why li{position:relative;padding-left:20px;font-size:17px;line-height:1.45}
+.why li::before{content:'';position:absolute;left:4px;top:.62em;width:7px;height:7px;border-radius:50%;background:var(--ink)}
+.now .rule{color:var(--muted);font-size:15px;margin-top:10px}
+.better{margin-top:14px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.better .lbl{font-size:13px;color:var(--muted)}
+.pv{display:flex;flex-wrap:wrap;gap:6px}
+.pv button{min-height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);font-weight:600;font-size:15px}
+.pv button.on{background:var(--bestDeep);border-color:var(--bestDeep);color:#fff}
+.pv .n{color:var(--muted);font-size:14px;align-self:center;margin-left:2px}
+.progress{height:4px;border-radius:9px;background:var(--soft);overflow:hidden;margin-top:14px}
+.progress i{display:block;height:100%;background:var(--ink);width:0;transition:width .2s}
+.status{font-size:14px;color:var(--muted);margin-top:8px}
+
+.sumhead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.acc .big{font-size:40px;font-weight:650;line-height:1;letter-spacing:-.02em}
+.acc .who{font-size:14px;color:var(--muted);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc .counts{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px;margin-top:10px;color:var(--muted)}
+.acc .counts span b{color:var(--ink)}
+.tip{margin-top:16px;padding:14px;border-radius:12px;background:var(--soft);font-size:15px}
+.tip b{display:block;margin-bottom:2px}
+h3{font-size:15px;margin:0 0 10px;font-weight:650}
+.fig{position:relative;height:96px;border-radius:10px;overflow:hidden;border:1px solid var(--line);cursor:pointer;touch-action:none}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.moments{display:flex;flex-direction:column;gap:6px}
+.moment{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;text-align:left;min-height:52px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+.moment:hover{background:var(--soft)}
+.moment .mv{font-weight:650;white-space:nowrap}
+.moment .why{font-size:14px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.moment .d{font-size:13px;font-weight:600;white-space:nowrap}
+.mark{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;font-size:11px;font-weight:700;color:#fff;flex:none}
+.mark.inaccuracy{background:var(--inacc);color:#241a00}.mark.mistake{background:var(--mistDeep)}.mark.blunder{background:var(--blund)}.mark.best{background:var(--bestDeep)}
+.moves{display:grid;grid-template-columns:42px minmax(0,1fr) minmax(0,1fr);max-height:340px;overflow-y:auto;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+.moves .num{color:var(--muted);font-size:14px;padding:0 0 0 12px;display:flex;align-items:center;border-top:1px solid var(--line)}
+.moves button{min-height:40px;border:0;border-top:1px solid var(--line);background:none;text-align:left;padding:0 12px;font-weight:550;font-size:15px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.moves button:hover{background:var(--soft)}
+.moves button.on{background:var(--ink);color:var(--bg)}
+.moves>:nth-child(-n+3){border-top:0}
+.moves .g{font-size:12px;font-weight:700}
+.g.inaccuracy,.d.inaccuracy{color:var(--inaccText)}.g.mistake,.d.mistake{color:var(--mistText)}.g.blunder,.d.blunder{color:var(--blundText)}
+.moves button.on .g{color:inherit}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+select.btn{appearance:none;padding-right:16px}
+.foot{font-size:13px;color:var(--muted);max-width:1240px;margin:0 auto;padding:0 max(4vw,16px) 40px}
+.foot a{color:inherit}.foot p{margin:0}
+.samplenote{font-size:13px;color:var(--muted)}
+
+/* import sheet */
+.sheet{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(10,10,12,.45);backdrop-filter:blur(6px)}
+.sheet.open{display:flex}
+.panel{width:min(620px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--card);border-radius:22px;padding:22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 30px 80px -20px rgba(0,0,0,.5)}
+.panel h2{margin:0;font-size:24px;letter-spacing:-.01em}
+.panel p{margin:0;color:var(--muted);font-size:15px}
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:96px;border:1.5px dashed var(--line);border-radius:14px;text-align:center;padding:14px;font-size:15px;cursor:pointer}
+.drop.over{border-color:var(--ink);background:var(--soft)}
+.drop small{color:var(--muted);font-size:13px}
+textarea{width:100%;min-height:150px;border-radius:14px;border:1px solid var(--line);background:var(--bg);padding:12px;font-size:16px;line-height:1.45;resize:vertical}
+.err{color:var(--blund);font-size:15px;min-height:1.2em}
+.games{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
+.games button{text-align:left;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;font-weight:550;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .2s;z-index:60}
+.toast.show{opacity:1}
+
+
+/* stage chart, stable coach card, username import, report button */
+.stage .fig{height:72px;border-radius:10px}
+#stage{scroll-margin-top:84px}
+@media (min-width:901px){.now{min-height:430px}}
+.import{display:flex;flex-direction:column;gap:10px}
+.userrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
+.userrow input{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg);padding:0 12px;font-size:16px}
+.or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}
+.or::before,.or::after{content:'';flex:1;border-top:1px solid var(--line)}
+.report{margin-top:12px;min-height:44px;padding:0 2px;border:0;background:none;color:var(--muted);font-size:14px;text-decoration:underline;text-underline-offset:3px;text-align:left}
+.report[disabled]{text-decoration:none;cursor:default}
+@media (max-width:600px){.userrow{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}.userrow .btn.primary{grid-column:1/-1}}
+@media (max-width:900px){
+ .app{grid-template-columns:minmax(0,1fr);padding-bottom:24px}
+ .foot{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+ .stage{position:static}
+ .boardwrap{max-width:100%}
+ .controls{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:10px max(4vw,12px) max(10px,env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);border-top:1px solid var(--line)}
+ .meta{display:none}
+}
+@media (max-width:600px){
+ .boardrow{grid-template-columns:10px minmax(0,1fr);gap:6px}
+ .now h2{font-size:21px}
+ .acc .big{font-size:34px}
+ .top .btn span{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+ <h1 class="brand"><svg viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="currentColor"/><rect x="5" y="5" width="8" height="8" fill="var(--bg)"/><rect x="13" y="13" width="8" height="8" fill="var(--bg)"/></svg>Debrief Chess</h1>
+ <div class="meta" id="meta"></div>
+ <button class="btn primary" id="newBtn" aria-haspopup="dialog" aria-label="New game"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New game</span></button>
+</header>
+
+<main class="app">
+ <section class="stage" id="stage" aria-label="Board">
+  <div class="player" id="pTop"></div>
+  <div class="boardrow">
+   <div class="evalbar" aria-hidden="true"><div class="fill" id="evalFill" style="height:50%"></div></div>
+   <div class="boardwrap" id="boardwrap"><svg id="board" viewBox="0 0 800 800" role="img" aria-label="Chess board"></svg></div>
+  </div>
+  <div class="player" id="pBot"></div>
+  <div class="evaltext"><span id="evalText">Eval —</span><span id="plyText"></span></div>
+  <div class="fig" id="graph" role="slider" tabindex="0" aria-label="Winning chances over the game. Use arrow keys to move." aria-valuemin="0"><svg></svg></div>
+  <nav class="controls" aria-label="Move navigation">
+   <button class="btn" id="bFirst" aria-label="First move"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14M18 6l-7 6 7 6"/></svg></button>
+   <button class="btn" id="bPrev" aria-label="Previous move"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+   <button class="btn primary" id="bNext" aria-label="Next move"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+   <button class="btn" id="bLast" aria-label="Last move"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5v14M6 6l7 6-7 6"/></svg></button>
+   <button class="btn" id="bFlip" aria-label="Flip board"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v14M7 18l-3-3M7 18l3-3M17 20V6M17 6l-3 3M17 6l3 3"/></svg></button>
+  </nav>
+ </section>
+
+ <aside class="coach">
+  <section class="card now" id="now" aria-live="polite"></section>
+  <section class="card" id="summary"></section>
+  <section class="card" id="momentsCard"><h3>Key moments</h3><div class="moments" id="moments"></div></section>
+  <section class="card">
+   <h3>Moves</h3>
+   <div class="moves" id="moves"></div>
+   <div class="row" style="margin-top:14px">
+    <button class="btn" id="copyBtn">Copy annotated PGN</button>
+    <label class="sr" for="depthSel">Analysis depth</label>
+    <select class="btn" id="depthSel">
+     <option value="12">Fast analysis</option>
+     <option value="16" selected>Standard analysis</option>
+     <option value="20">Deep analysis</option>
+    </select>
+    <button class="btn ghost" id="bestToggle" aria-pressed="false">Show engine move</button>
+   </div>
+  </section>
+ </aside>
+</main>
+<footer class="foot"><p>Analysis runs in your browser with <a href="https://github.com/nmrugg/stockfish.js">Stockfish 11</a> (GPLv3). Your games are not uploaded anywhere; a report you send contains the position and the explanation, not your game or names. Chess pieces by Colin M.L. Burnett (CC BY-SA 3.0). Keys: ← → to step, F to flip, B for engine move.</p></footer>
+
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+ <div class="panel">
+  <div class="row" style="justify-content:space-between"><h2 id="sheetTitle">Review a game</h2><button class="btn ghost" id="closeSheet" aria-label="Close">✕</button></div>
+  <div id="importUser" class="import" hidden>
+   <p>Pull in your recent games by username.</p>
+   <div class="userrow">
+    <label class="sr" for="site">Site</label>
+    <select id="site" class="btn"><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option></select>
+    <label class="sr" for="uname">Username</label>
+    <input id="uname" type="text" placeholder="Your username" autocomplete="username" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <button class="btn primary" id="findBtn">Find my games</button>
+   </div>
+   <div class="or"><span>or paste a PGN</span></div>
+  </div>
+  <p>Paste the PGN from Chess.com, Lichess or any chess app. You'll find it in the game's share or export menu.</p>
+  <label class="drop" id="drop"><input type="file" id="file" accept=".pgn,.txt,text/plain" class="sr"><span><b>Choose a .pgn file</b> or drop it here</span><small>Files with many games are fine — you'll pick one</small></label>
+  <label class="sr" for="pgnIn">PGN text</label>
+  <textarea id="pgnIn" placeholder="[White &quot;You&quot;]&#10;[Black &quot;Opponent&quot;]&#10;&#10;1. e4 e5 2. Nf3 Nc6 …" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+  <div class="games" id="games" hidden></div>
+  <div class="err" id="err" role="alert"></div>
+  <div class="row" style="justify-content:space-between">
+   <button class="btn" id="sampleBtn">Use sample game</button>
+   <button class="btn primary" id="goBtn">Review game</button>
+  </div>
+ </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="sr" id="live" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
