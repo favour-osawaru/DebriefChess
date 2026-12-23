@@ -466,7 +466,8 @@ function coach(i) {
   const why = [];
 
   const R = P.afterBest || P;
-  const score = `With ${best}, ${who(me)} ${vb(me, 'stays', 'stay')} ${adv(povCp(R, me), povMate(R, me))}. After ${m.san}, ${who(me)} ${vb(me, 'is', 'are')} ${adv(povCp(A, me), povMate(A, me))}.`;
+  const withBest = best.endsWith('#') ? `${best} was checkmate.` : `With ${best}, ${who(me)} ${vb(me, 'stays', 'stay')} ${adv(povCp(R, me), povMate(R, me))}.`;
+  const score = `${withBest} After ${m.san}, ${who(me)} ${vb(me, 'is', 'are')} ${adv(povCp(A, me), povMate(A, me))}.`;
 
   // 1. What the played move allowed
   const played = tally(m.before, [uciOf(m), ...(A.pv || [])], me, 10);
@@ -504,7 +505,8 @@ function coach(i) {
   } else {
     const eff = effect(m.before, best, me);
     if (eff) why.push(`${best} is stronger, ${eff}.`);
-    else if (!why.some((w) => /, (taking|attacking|with|castling|pulling)| wins? /.test(w))) why.push('The difference is about position, not a tactic. Tap the moves below to see the engine’s plan.');
+    // A forced mate on either side is never "about position".
+    else if (![P, A, R].some((p) => p.mate != null) && !why.some((w) => /, (taking|attacking|with|castling|pulling)| wins? /.test(w))) why.push('The difference is about position, not a tactic. Tap the moves below to see the engine’s plan.');
   }
   if (bt && (bt.won || bt.mate || bt.eff) && !(bestT.net >= 0.9 && bestT.won.length) && !(pm != null && pm > 0)) {
     const ans = P.pv && P.pv[1] ? playLine(m.before, P.pv.slice(0, 2), me, 2, false).sans[1] : '';
@@ -652,7 +654,8 @@ function sidePrompt() {
 function renderNow() {
   const el = $('#now');
   renderNowInner(el);
-  if (!S.sideKnown && !S.line) el.insertAdjacentHTML('afterbegin', sidePrompt());
+  // Ask first on the start screen; on a move, the explanation comes before the question.
+  if (!S.sideKnown && !S.line) el.insertAdjacentHTML(S.ply ? 'beforeend' : 'afterbegin', sidePrompt());
 }
 function renderNowInner(el) {
   const total = S.fens.length, n = S.pos.filter(Boolean).length;
@@ -691,8 +694,9 @@ function renderNowInner(el) {
   }
   const c = coach(S.ply);
   el.innerHTML = `<h2>${esc(moveLabel(S.ply))} <span class="badge ${g.k}">${LABEL[g.k]}${SYM[g.k] && g.k !== 'best' ? ' ' + SYM[g.k] : ''}</span></h2>
-    <p class="lead">${esc(c.lead)}</p>${c.score ? `<p class="score">${esc(c.score)}</p>` : ''}
+    <p class="lead">${esc(c.lead)}</p>
     ${c.why.length ? `<h4>Why</h4><ul class="why">${c.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+    ${c.score ? `<p class="score">${esc(c.score)}</p>` : ''}
     ${flagged && RULE[g.reason] ? `<p class="rule">${RULE[g.reason]}</p>` : ''}${flagged && S.api && S.api.feedback ? reportButton(S.ply) : ''}${better}${prog}`;
 }
 
@@ -936,13 +940,25 @@ async function findGames() {
     btn.disabled = false; btn.textContent = 'Find my games';
   }
 }
-// On phones the board scrolls away when you tap something lower on the page; bring it back (DEF-06).
-function revealBoard() {
-  if (innerWidth > 900) return;
-  const r = $('#boardwrap').getBoundingClientRect();
-  if (r.top < 70 || r.bottom > innerHeight - 90) {
-    $('#stage').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+// Tapping a move lower on the page leaves the board or its explanation off screen; bring both back (DEF-06).
+function revealMove() {
+  const rect = (el) => el.getBoundingClientRect();
+  const gap = 12, top = rect($('.top')).bottom + gap;
+  const text = rect($('#now .why') || $('#now .lead') || $('#now h2'));
+  const board = rect($('#boardwrap'));
+  const stacked = innerWidth <= 900;
+  const bottom = (stacked ? rect($('.controls')).top : innerHeight) - gap;
+  let by;
+  if (stacked) {
+    if (board.top >= top && text.bottom <= bottom) return;
+    // Start at the player's name, then scroll on until the reasons fit, but never past the top of the board.
+    by = Math.min(Math.max(rect($('#pTop')).top - top, text.bottom - bottom), board.top - top);
+  } else {
+    // The board is sticky here, so only the card has to move.
+    if (rect($('#now')).top >= top && text.bottom <= bottom) return;
+    by = rect($('#now')).top - top;
   }
+  scrollBy({ top: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 /* ---------------------------------------------------------------- events */
@@ -964,7 +980,7 @@ function revealBoard() {
     if (t.id === 'backGame') { const b = S.line.base; go(b); return; }
     if (t.dataset.report) { sendReport(+t.dataset.report); return; }
     // Check where the tap came from before go() redraws the list and detaches this button.
-    if (t.dataset.ply) { const fromList = !!t.closest('#moments, #moves'); go(+t.dataset.ply); if (fromList) revealBoard(); }
+    if (t.dataset.ply) { const fromList = !!t.closest('#moments, #moves'); go(+t.dataset.ply); if (fromList) revealMove(); }
     else if (t.dataset.pv) openLine(+t.dataset.pv);
     else if (t.dataset.li) { S.line.idx = +t.dataset.li; renderAll(); }
     else if (t.dataset.side) { S.side = t.dataset.side; S.sideKnown = true; S.flip = S.side === 'b'; store.set('cl:me', S.headers[S.side === 'w' ? 'White' : 'Black'] || null); renderAll(); }

@@ -69,7 +69,8 @@ button{cursor:pointer}
 .badge.best{background:var(--bestDeep)}.badge.inaccuracy{background:var(--inacc);color:#241a00}.badge.mistake{background:var(--mistDeep)}.badge.blunder{background:var(--blund)}.badge.forced{background:var(--forced)}.badge.pending{background:var(--soft);color:var(--muted)}.badge.line{background:var(--ink);color:var(--bg)}
 .now p{margin:10px 0 0;font-size:17px;line-height:1.5}
 .ask{display:flex;flex-direction:column;gap:6px;padding:14px;margin:-4px -4px 16px;border-radius:14px;background:var(--soft)}.ask span{color:var(--muted);font-size:15px}.ask .row{margin-top:6px}.ask .btn{flex:1;min-width:0}.ask .btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ask .dot{width:12px;height:12px;border-radius:50%;border:1px solid var(--muted);flex:none}
-.now .lead{font-size:19px;font-weight:600;margin-top:12px}.now .score{color:var(--muted);font-size:16px;margin-top:4px}
+.ask:last-child{margin:16px -4px -4px}
+.now .lead{font-size:19px;font-weight:600;margin-top:12px}.now .score{color:var(--muted);font-size:16px;margin-top:12px}
 .now h4{margin:16px 0 6px;font-size:13px;font-weight:600;color:var(--muted)}
 .why{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
 .why li{position:relative;padding-left:20px;font-size:17px;line-height:1.45}
@@ -137,7 +138,6 @@ textarea{width:100%;min-height:150px;border-radius:14px;border:1px solid var(--l
 
 /* stage chart, stable coach card, username import, report button */
 .stage .fig{height:72px;border-radius:10px}
-#stage{scroll-margin-top:84px}
 @media (min-width:901px){.now{min-height:430px}}
 .import{display:flex;flex-direction:column;gap:10px}
 .userrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
@@ -151,12 +151,23 @@ textarea{width:100%;min-height:150px;border-radius:14px;border:1px solid var(--l
  .app{grid-template-columns:minmax(0,1fr);padding-bottom:24px}
  .foot{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
  .stage{position:static}
+ /* the graph sits above the board so the explanation can follow it directly */
+ .stage .evaltext,.stage .fig{order:-1}
+ .stage .fig{height:44px}
+ .app{gap:12px}
+ .boardrow{grid-template-columns:14px minmax(0,max(260px,calc(100svh - 370px)));justify-content:center}
  .boardwrap{max-width:100%}
  .controls{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:10px max(4vw,12px) max(10px,env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);border-top:1px solid var(--line)}
  .meta{display:none}
 }
 @media (max-width:600px){
- .boardrow{grid-template-columns:10px minmax(0,1fr);gap:6px}
+ .boardrow{grid-template-columns:10px minmax(0,max(260px,calc(100svh - 370px)));gap:6px}
+ .player{min-height:28px}
+ .now{padding:14px 16px}
+ .now .lead{margin-top:8px}
+ .now h4{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip:rect(0 0 0 0)}
+ .now .why{margin-top:8px}
+ .why li{font-size:16px}
  .now h2{font-size:21px}
  .acc .big{font-size:34px}
  .top .btn span{display:none}
