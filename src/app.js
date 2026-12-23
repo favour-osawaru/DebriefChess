@@ -5,6 +5,7 @@ import { initTraining } from './training.js';
 import { PIECES, xy as boardXY, arrow as boardArrow } from './board.js';
 import { drawCard } from './card.js';
 import { initUsage } from './usage.js';
+import { spoken, positionHTML, say, paint } from './a11y.js';
 
 /* ------------------------------------------------------------------ data */
 const SAMPLE = `[Event "Casual game"]
@@ -56,6 +57,8 @@ if (typeof QA !== 'undefined' && QA) window.__S = S;
 
 /* --------------------------------------------------------------- helpers */
 const moveNum = (i) => Math.ceil((i + S.firstColorOffset) / 2) + S.startMove - 1;
+// A move as it's read aloud: "Move 5, White, knight to f3".
+const moveWords = (i) => { const m = S.moves[i - 1]; return `Move ${moveNum(i)}, ${sideName(m.color)}, ${spoken(m.san)}`; };
 const moveLabel = (i) => { const m = S.moves[i - 1]; const n = moveNum(i); return `${n}${m.color === 'w' ? '.' : '…'} ${m.san}`; };
 
 function evalText(p, short) {
@@ -147,6 +150,7 @@ async function analyse(gen) {
   countReview();
   store.set(key, S.pos);
   renderAll();
+  if (!onTraining()) { const n = keyMoments().length; say(`Analysis finished. ${n ? `${n} key ${pl(n, 'moment')} found.` : 'No big swings in this game.'}`); }
 }
 
 function countReview(quiet) { if (!S.isSample) usage.review(gameKey(), quiet); }
@@ -290,7 +294,8 @@ function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; ren
 
 function renderAll() {
   if (!S.fens.length) return;
-  renderMeta(); renderBoard(); renderPlayers(); renderNow(); renderSummary(); renderMoments(); renderCardButton(); renderMoves(); drawGraph();
+  renderMeta(); renderBoard(); renderPlayers(); renderNow(); renderSummary(); renderMoments(); renderCardButton(); renderMoves(); renderPosition(); drawGraph();
+  if (S.unread === S.ply && S.grade[S.ply] && !S.line) { S.unread = 0; say(verdict(S.ply)); } // graded while they were waiting on it
 }
 
 function curFen() { return S.line ? S.line.fens[S.line.idx] : S.fens[S.ply]; }
@@ -347,15 +352,17 @@ function renderBoard() {
     const nb = S.pos[S.ply].best; arr += arrow(nb.slice(0, 2), nb.slice(2, 4), '#2f7fd8', 0.7);
   }
   $('#board').innerHTML = `<defs>${PIECES}<radialGradient id="chk"><stop offset="0" stop-color="#ff3b30" stop-opacity=".9"/><stop offset="1" stop-color="#ff3b30" stop-opacity="0"/></radialGradient></defs>${sq}${hl}${pcs}${arr}${marks}`;
-  $('#board').setAttribute('aria-label', S.line ? `Engine line, position after ${S.line.sans.slice(0, S.line.idx).join(' ') || 'start'}` : S.ply ? `Board after ${moveLabel(S.ply)}` : 'Starting position');
+  $('#board').setAttribute('aria-label', S.line ? `Board, engine line after ${spoken(S.line.sans.slice(0, S.line.idx).join(', ')) || 'the start'}` : S.ply ? `Board after ${moveWords(S.ply)}` : 'Board, starting position');
   $('#stage').classList.toggle('flipped', S.flip);
 
   const p = S.line ? null : S.pos[S.ply];
   $('#evalFill').style.height = (p ? p.winW : 50) + '%';
   $('#evalText').innerHTML = p ? `Eval <b>${evalText(p)}</b> · ${p.over ? 'game over' : standing(p.winW).replace('The position is roughly equal', 'equal')}` : S.line ? 'Engine line' : S.engineError ? 'Engine unavailable' : 'Eval — analysing';
   $('#plyText').textContent = S.line ? `line ${S.line.idx} / ${S.line.sans.length}` : S.ply ? `move ${moveNum(S.ply)} of ${moveNum(S.moves.length)}` : 'start';
-  $('#bFirst').disabled = $('#bPrev').disabled = !S.line && S.ply === 0;
-  $('#bNext').disabled = $('#bLast').disabled = S.line ? S.line.idx >= S.line.sans.length : S.ply >= S.moves.length;
+  // Marked, not disabled: disabling the button someone is on would throw their keyboard back to the top of the page.
+  const off = (ids, on) => ids.forEach((id) => $(id).setAttribute('aria-disabled', on));
+  off(['#bFirst', '#bPrev'], !S.line && S.ply === 0);
+  off(['#bNext', '#bLast'], S.line ? S.line.idx >= S.line.sans.length : S.ply >= S.moves.length);
 }
 function findKing(board, c) {
   for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) { const p = board[r][f]; if (p && p.type === 'k' && p.color === c) return String.fromCharCode(97 + f) + (8 - r); }
@@ -390,38 +397,38 @@ function sidePrompt() {
     <button class="btn" data-side="b"><span class="dot" style="background:#1a1a1a"></span>${esc(h.Black || 'Black')}</button></div></div>`;
 }
 function renderNow() {
-  const el = $('#now');
-  renderNowInner(el);
+  const ask = S.line ? '' : sidePrompt(), html = nowHTML();
   // Ask first on the start screen; on a move, the explanation comes before the question.
-  if (!S.sideKnown && !S.line) el.insertAdjacentHTML(S.ply ? 'beforeend' : 'afterbegin', sidePrompt());
+  paint($('#nowBody'), S.ply ? html + ask : ask + html);
+  // Kept apart from the explanation, so progress ticks never redraw what someone is reading.
+  paint($('#nowProgress'), progressHTML());
 }
-function renderNowInner(el) {
+function progressHTML() {
+  if (!S.analysing || S.line || S.engineError) return '';
   const total = S.fens.length, n = S.pos.filter(Boolean).length;
-  const prog = S.analysing ? `<div class="progress" aria-hidden="true"><i style="width:${(n / total * 100).toFixed(1)}%"></i></div><div class="status">Analysing with Stockfish · ${n} of ${total} positions</div>` : '';
+  return `<div class="progress" aria-hidden="true"><i style="width:${(n / total * 100).toFixed(1)}%"></i></div><div class="status">Analysing with Stockfish · ${n} of ${total} positions</div>`;
+}
+function nowHTML() {
   if (S.engineError) {
-    el.innerHTML = `<h2>Engine unavailable</h2><p>This browser couldn't start the analysis engine. You can still step through the game; move grades need the engine.</p>`;
-    return;
+    return `<h2>Engine unavailable</h2><p>This browser couldn't start the analysis engine. You can still step through the game; move grades need the engine.</p>`;
   }
   if (S.line) {
     const L = S.line;
-    el.innerHTML = `<h2>${esc(L.title)} <span class="badge line">Engine line</span></h2>
+    return `<h2>${esc(L.title)} <span class="badge line">Engine line</span></h2>
       <p>${L.idx ? `After ${esc(L.sans.slice(0, L.idx).join(' '))}.` : 'Step through the engine’s line with the arrows.'}</p>
-      <div class="better"><div class="pv">${L.sans.map((s, j) => `<button data-li="${j + 1}" class="${j + 1 === L.idx ? 'on' : ''}">${esc(s)}</button>`).join('')}</div>
+      <div class="better"><div class="pv">${L.sans.map((s, j) => `<button data-li="${j + 1}" class="${j + 1 === L.idx ? 'on' : ''}"${j + 1 === L.idx ? ' aria-current="true"' : ''}>${esc(s)}</button>`).join('')}</div>
       <div><button class="btn" id="backGame">Back to the game</button></div></div>`;
-    return;
   }
   if (S.ply === 0) {
     const h = S.headers;
-    el.innerHTML = `<h2>${esc(h.White || 'White')} vs ${esc(h.Black || 'Black')}</h2>
+    return `<h2>${esc(h.White || 'White')} vs ${esc(h.Black || 'Black')}</h2>
       <p>${S.analysing ? 'Stockfish is grading every move. You can start stepping through now — grades appear as each position finishes.' : `${S.moves.length} moves analysed. Start with the key moments, or step through with the arrows.`}</p>
-      ${S.isSample ? '<p class="samplenote">Sample: your London System game from earlier.</p>' : ''}${prog}`;
-    return;
+      ${S.isSample ? '<p class="samplenote">Sample: your London System game from earlier.</p>' : ''}`;
   }
   const g = S.grade[S.ply];
   const m = S.moves[S.ply - 1];
   if (!g) {
-    el.innerHTML = `<h2>${esc(moveLabel(S.ply))} <span class="badge pending">Analysing…</span></h2><p>${sideName(m.color)} plays ${NAME[m.piece]} ${m.from}–${m.to}${m.captured ? `, taking the ${NAME[m.captured]}` : ''}.</p>${prog}`;
-    return;
+    return `<h2>${esc(moveLabel(S.ply))} <span class="badge pending">Analysing…</span></h2><p>${sideName(m.color)} plays ${NAME[m.piece]} ${m.from}–${m.to}${m.captured ? `, taking the ${NAME[m.captured]}` : ''}.</p>`;
   }
   const P = S.pos[S.ply - 1];
   const flagged = ['inaccuracy', 'mistake', 'blunder'].includes(g.k);
@@ -431,11 +438,11 @@ function renderNowInner(el) {
     better = `<div class="better"><span class="lbl">${flagged ? 'Better was' : 'Engine line'}</span><div class="pv">${line.sans.map((s, j) => `<button data-pv="${j + 1}">${esc(s)}</button>`).join('')}</div></div>`;
   }
   const c = coach(S.ply);
-  el.innerHTML = `<h2>${esc(moveLabel(S.ply))} <span class="badge ${g.k}">${LABEL[g.k]}${SYM[g.k] && g.k !== 'best' ? ' ' + SYM[g.k] : ''}</span></h2>
+  return `<h2>${esc(moveLabel(S.ply))} <span class="badge ${g.k}">${LABEL[g.k]}${SYM[g.k] && g.k !== 'best' ? ` <span aria-hidden="true">${SYM[g.k]}</span>` : ''}</span></h2>
     <p class="lead">${esc(c.lead)}</p>
-    ${c.why.length ? `<h4>Why</h4><ul class="why">${c.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+    ${c.why.length ? `<h3>Why</h3><ul class="why">${c.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
     ${c.score ? `<p class="score">${esc(c.score)}</p>` : ''}
-    ${flagged && RULE[g.reason] ? `<p class="rule">${RULE[g.reason]}</p>` : ''}${flagged && S.api && S.api.feedback ? reportButton(S.ply) : ''}${better}${prog}`;
+    ${flagged && RULE[g.reason] ? `<p class="rule">${RULE[g.reason]}</p>` : ''}${flagged && S.api && S.api.feedback ? reportButton(S.ply) : ''}${better}`;
 }
 
 function counts(c) {
@@ -465,10 +472,10 @@ function focus(c) {
 const pl = (n, one, many) => (n === 1 ? one : many || one + 's');
 function renderSummary() {
   const el = $('#summary');
-  if (S.engineError) { el.innerHTML = '<h3>Summary</h3><p class="status">Needs the engine.</p>'; return; }
+  if (S.engineError) { paint(el, '<h3>Summary</h3><p class="status">Needs the engine.</p>'); return; }
   if (!done()) {
     const n = S.pos.filter(Boolean).length;
-    el.innerHTML = `<h3>Summary</h3><p class="status" style="margin:0">Ready when the analysis finishes (${Math.round(n / S.fens.length * 100)}%).</p>`;
+    paint(el, `<h3>Summary</h3><p class="status" style="margin:0">Ready when the analysis finishes (${Math.round(n / S.fens.length * 100)}%).</p>`);
     return;
   }
   const block = (c) => {
@@ -478,25 +485,27 @@ function renderSummary() {
       <div class="counts"><span><b>${k.blunder}</b> ${pl(k.blunder, 'blunder')}</span><span><b>${k.mistake}</b> ${pl(k.mistake, 'mistake')}</span><span><b>${k.inaccuracy}</b> ${pl(k.inaccuracy, 'inaccuracy', 'inaccuracies')}</span></div></div>`;
   };
   const f = focus(S.side);
-  el.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Accuracy</h3>
+  paint(el, `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Accuracy</h3>
     <div class="row" role="group" aria-label="Which side were you?"><span class="status" style="margin:0">You played</span>
     <button class="btn" data-side="w" aria-pressed="${S.side === 'w'}" style="min-height:36px;${S.side === 'w' ? 'background:var(--ink);color:var(--bg)' : ''}">White</button>
     <button class="btn" data-side="b" aria-pressed="${S.side === 'b'}" style="min-height:36px;${S.side === 'b' ? 'background:var(--ink);color:var(--bg)' : ''}">Black</button></div></div>
     <div class="sumhead">${block(S.side)}${block(S.side === 'w' ? 'b' : 'w')}</div>
-    ${S.sideKnown ? `<div class="tip"><b>Work on: ${esc(f.t)}</b>${esc(f.d)}</div>` : ''}`;
+    ${S.sideKnown ? `<div class="tip"><b>Work on: ${esc(f.t)}</b>${esc(f.d)}</div>` : ''}`);
 }
 
-function renderMoments() {
-  const el = $('#moments');
+function keyMoments() {
   const list = [];
   S.grade.forEach((g, i) => { if (g && ['mistake', 'blunder'].includes(g.k)) list.push(i); });
   if (list.length < 3) S.grade.forEach((g, i) => { if (g && g.k === 'inaccuracy' && S.moves[i - 1].color === S.side) list.push(i); });
-  const top = list.sort((a, b) => S.grade[b].drop - S.grade[a].drop).slice(0, 6).sort((a, b) => a - b);
-  if (!top.length) { el.innerHTML = `<p class="status" style="margin:0">${done() ? 'No big swings in this game.' : 'Appears as the analysis runs.'}</p>`; return; }
-  el.innerHTML = top.map((i) => {
+  return list.sort((a, b) => S.grade[b].drop - S.grade[a].drop).slice(0, 6).sort((a, b) => a - b);
+}
+function renderMoments() {
+  const el = $('#moments'), top = keyMoments();
+  if (!top.length) { paint(el, `<p class="status" style="margin:0">${done() ? 'No big swings in this game.' : 'Appears as the analysis runs.'}</p>`); return; }
+  paint(el, top.map((i) => {
     const g = S.grade[i], c = S.moves[i - 1].color, me = isMe(c);
-    return `<button class="moment" data-ply="${i}"><span class="mark ${g.k}">${SYM[g.k]}</span><span><span class="mv">${esc(moveLabel(i))}</span> <span class="why">${S.sideKnown ? (me ? 'You' : 'Opponent') : sideName(c)} · ${LABEL[g.k].toLowerCase()}</span></span><span class="d ${g.k}">−${Math.round(g.drop)}%</span></button>`;
-  }).join('');
+    return `<button class="moment" data-ply="${i}"><span class="mark ${g.k}" aria-hidden="true">${SYM[g.k]}</span><span><span class="mv">${esc(moveLabel(i))}</span> <span class="why">${S.sideKnown ? (me ? 'You' : 'Opponent') : sideName(c)} · ${LABEL[g.k].toLowerCase()}</span></span><span class="d ${g.k}"><span aria-hidden="true">−${Math.round(g.drop)}%</span><span class="sr">, winning chances down ${Math.round(g.drop)}%</span></span></button>`;
+  }).join(''));
 }
 
 function renderMoves() {
@@ -511,16 +520,18 @@ function renderMoves() {
       if (i < 1 || i > S.moves.length) { h += '<span style="border-top:1px solid var(--line)"></span>'; continue; }
       const g = S.grade[i];
       const gl = g && SYM[g.k] && g.k !== 'best' ? `<span class="g ${g.k}">${SYM[g.k]}</span>` : '';
-      h += `<button data-ply="${i}" class="${i === S.ply && !S.line ? 'on' : ''}" aria-label="${esc(moveLabel(i))}${g ? ', ' + LABEL[g.k] : ''}">${esc(S.moves[i - 1].san)}${gl}</button>`;
+      h += `<button data-ply="${i}" class="${i === S.ply && !S.line ? 'on' : ''}" tabindex="${i === (S.ply || 1) ? 0 : -1}"${i === S.ply && !S.line ? ' aria-current="true"' : ''} aria-label="${esc(moveLabel(i))}, ${sideName(S.moves[i - 1].color)}, ${esc(spoken(S.moves[i - 1].san))}${g ? ', ' + LABEL[g.k] : ''}">${esc(S.moves[i - 1].san)}${gl}</button>`;
     }
   }
-  el.innerHTML = h;
+  paint(el, h);
   const on = el.querySelector('.on');
   if (on) {
     const top = on.offsetTop - el.offsetTop, bot = top + on.offsetHeight;
     if (top < el.scrollTop) el.scrollTop = top - 8; else if (bot > el.scrollTop + el.clientHeight) el.scrollTop = bot - el.clientHeight + 8;
   }
 }
+
+function renderPosition() { paint($('#position'), positionHTML(curFen())); }
 
 function drawGraph() {
   const box = $('#graph'), s = box.querySelector('svg');
@@ -532,13 +543,17 @@ function drawGraph() {
   S.pos.forEach((p, i) => { if (p) pts.push([X(i), Y(p.winW)]); });
   const area = pts.length ? `M${pts[0][0]},${H} ` + pts.map((p) => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ') + ` L${pts[pts.length - 1][0].toFixed(1)},${H} Z` : '';
   let dots = '';
-  S.grade.forEach((g, i) => { if (g && ['mistake', 'blunder'].includes(g.k)) dots += `<circle cx="${X(i).toFixed(1)}" cy="${Y(S.pos[i].winW).toFixed(1)}" r="4.5" fill="${COLOR[g.k]}" stroke="var(--card)" stroke-width="2"/>`; });
+  S.grade.forEach((g, i) => { if (g && ['mistake', 'blunder'].includes(g.k)) {
+    // Round for a mistake, diamond for a blunder, so the two don't depend on telling orange from red.
+    const x = X(i), y = Y(S.pos[i].winW), look = `fill="${COLOR[g.k]}" stroke="var(--card)" stroke-width="2"`;
+    dots += g.k === 'mistake' ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" ${look}/>` : `<path d="M${x.toFixed(1)} ${(y - 7).toFixed(1)}l7 7-7 7-7-7z" ${look}/>`;
+  } });
   const cx = X(S.ply);
   s.setAttribute('viewBox', `0 0 ${W} ${H}`);
   s.innerHTML = `<rect width="${W}" height="${H}" fill="var(--bfill)"/>${area ? `<path d="${area}" fill="var(--wfill)"/>` : ''}<line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#888" stroke-opacity=".5" stroke-dasharray="3 4"/>${dots}<line x1="${cx}" x2="${cx}" y1="0" y2="${H}" stroke="var(--best)" stroke-width="2"/>`;
   box.setAttribute('aria-valuemax', String(S.moves.length));
   box.setAttribute('aria-valuenow', String(S.ply));
-  box.setAttribute('aria-valuetext', S.ply ? moveLabel(S.ply) : 'Start');
+  box.setAttribute('aria-valuetext', (S.ply ? moveWords(S.ply) : 'Start') + (S.pos[S.ply] ? `. White’s winning chances ${Math.round(S.pos[S.ply].winW)}%` : ''));
 }
 
 /* ------------------------------------------------------------ navigation */
@@ -546,21 +561,31 @@ function go(ply) {
   S.line = null;
   S.ply = Math.max(0, Math.min(S.moves.length, ply));
   renderAll();
-  const g = S.grade[S.ply];
-  $('#live').textContent = S.ply ? `${moveLabel(S.ply)}${g ? '. ' + LABEL[g.k] + '. ' + coach(S.ply).lead : ''}` : 'Starting position';
+  S.unread = S.ply && !S.grade[S.ply] ? S.ply : 0;
+  say(S.ply ? `${moveWords(S.ply)}.${S.unread ? '' : ' ' + verdict(S.ply)}` : 'Starting position.');
+}
+// The grade and the main reason, for reading aloud.
+function verdict(i) {
+  const c = coach(i), why = c.why.find((w) => !w.endsWith('…'));
+  return [LABEL[S.grade[i].k] + '.', c.lead, why].filter(Boolean).join(' ');
+}
+function sayLine() {
+  const L = S.line, p = L.idx ? spoken(L.sans[L.idx - 1]) : 'start';
+  say(`Engine line, ${L.idx ? `move ${L.idx} of ${L.sans.length}, ${sideName(L.moves[L.idx - 1].color)}, ${p}` : p}.`);
 }
 function step(d) {
-  if (S.line) { S.line.idx = Math.max(0, Math.min(S.line.sans.length, S.line.idx + d)); renderAll(); return; }
+  if (S.line) { S.line.idx = Math.max(0, Math.min(S.line.sans.length, S.line.idx + d)); renderAll(); sayLine(); return; }
   go(S.ply + d);
 }
 function openLine(idx) {
   const m = S.moves[S.ply - 1], P = S.pos[S.ply - 1];
   const L = playLine(m.before, P.pv, m.color, 8, false);
   S.line = { title: `Instead of ${m.san}`, sans: L.sans, fens: [m.before, ...L.fens], moves: L.moves, idx, base: S.ply };
-  renderAll();
+  renderAll(); sayLine();
+  if ($('#nowBody').contains(document.activeElement)) document.activeElement.scrollIntoView({ block: 'nearest' }); // the card just changed height under the pinned controls
 }
 
-function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2200); }
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 5000); }
 
 function annotatedPgn() {
   const h = S.headers;
@@ -580,15 +605,16 @@ function annotatedPgn() {
 
 /* ----------------------------------------------------------------- sheet */
 let pending = [];
-function openSheet() { $('#sheet').classList.add('open'); $('#err').textContent = ''; hidePicker(); setTimeout(() => (S.api && S.api.import ? $('#uname') : $('#pgnIn')).focus(), 30); }
-function closeSheet() { $('#sheet').classList.remove('open'); hidePicker(); $('#newBtn').focus(); }
+const behindSheet = (on) => document.querySelectorAll('.top, main, .foot, .skips').forEach((el) => { el.inert = on; });
+function openSheet() { $('#sheet').classList.add('open'); behindSheet(true); $('#err').textContent = ''; hidePicker(); setTimeout(() => (S.api && S.api.import ? $('#uname') : $('#pgnIn')).focus(), 30); }
+function closeSheet() { $('#sheet').classList.remove('open'); behindSheet(false); hidePicker(); $('#newBtn').focus(); }
 // Choosing a game is its own step: the list takes over the sheet instead of sharing it with the import form.
 let found = null; // the username lookup behind the list: { site, user, label, count }
 function showPicker(title, note, rows) {
   $('#sheet').classList.add('picking');
   $('#sheetTitle').textContent = title;
   $('#gamesNote').textContent = note;
-  $('#games').innerHTML = rows.map((r, i) => `<button data-game="${i}">${r.side ? `<span class="dot ${r.side}"></span>` : ''}<span class="g-main"><span class="g-name">${esc(r.name)}</span><span class="g-sub">${esc(r.sub.filter(Boolean).join(' · '))}</span></span><span class="g-res">${esc(r.result)}</span></button>`).join('');
+  $('#games').innerHTML = rows.map((r, i) => `<button data-game="${i}">${r.side ? `<span class="dot ${r.side}" aria-hidden="true"></span>` : ''}<span class="g-main"><span class="g-name">${esc(r.name)}</span><span class="sr">, </span><span class="g-sub">${esc(r.sub.filter(Boolean).join(' · '))}</span></span><span class="sr">, </span><span class="g-res">${esc(r.result)}</span></button>`).join('');
   $('#picker').hidden = false;
   $('#perPage').hidden = $('#moreRow').hidden = !found;
   $('#gameScroll').scrollTop = 0;
@@ -612,7 +638,8 @@ function gameRow(g, me) {
 }
 function submit(text) {
   text = (text || '').trim();
-  if (!text) { $('#err').textContent = 'Paste a PGN or choose a file first.'; return; }
+  $('#pgnIn').removeAttribute('aria-invalid');
+  if (!text) { fieldError('#pgnIn', 'Paste a PGN or choose a file first.'); return; }
   const games = splitGames(text);
   $('#err').textContent = '';
   if (games.length > 1) {
@@ -631,7 +658,14 @@ function submit(text) {
 }
 function tryLoad(pgn, sample = false) {
   try { loadGame(pgn, { sample }); closeSheet(); showReview(); toast(sample ? 'Sample game loaded' : 'Game loaded — analysing'); }
-  catch (e) { $('#err').textContent = 'Couldn’t read that PGN. ' + (e && e.message ? e.message.replace(/^Error:\s*/, '') : ''); }
+  catch (e) { fieldError('#pgnIn', 'Couldn’t read that PGN. ' + (e && e.message ? e.message.replace(/^Error:\s*/, '') : '')); }
+}
+// Say what's wrong and put the person on the field to fix.
+function fieldError(field, text) {
+  $('#err').textContent = text;
+  const el = $(field);
+  if (!el.offsetParent) return;
+  el.setAttribute('aria-invalid', 'true'); el.focus();
 }
 async function readFile(f) { if (!f) return; const t = await f.text(); $('#pgnIn').value = t; submit(t); }
 
@@ -789,27 +823,28 @@ async function reload(count, more) {
     $('#err').textContent = e.message || 'Something went wrong.';
   } finally {
     btn.disabled = sel.disabled = false;
+    if (document.activeElement === document.body && $('#sheet').classList.contains('open')) (more && !btn.hidden ? btn : $('#sheetTitle')).focus();
   }
 }
 async function findGames() {
   const site = $('#site').value === 'lichess' ? 'lichess' : 'chesscom';
   const user = $('#uname').value.trim();
   const label = site === 'lichess' ? 'Lichess' : 'Chess.com';
-  if (!/^[A-Za-z0-9_-]{2,30}$/.test(user)) { $('#err').textContent = 'Enter your username: letters, numbers, hyphens and underscores only.'; return; }
+  if (!/^[A-Za-z0-9_-]{2,30}$/.test(user)) { fieldError('#uname', 'Enter your username: letters, numbers, hyphens and underscores only.'); return; }
   const btn = $('#findBtn');
-  $('#err').textContent = '';
-  btn.disabled = true; btn.textContent = 'Finding…';
+  $('#err').textContent = ''; $('#uname').removeAttribute('aria-invalid');
+  btn.disabled = true; btn.textContent = 'Finding…'; say('Finding your games.');
   try {
     const look = { site, user, label, count: +$('#perPage').value };
     const j = await fetchGames(look);
     store.set('cl:user', { site, user });
-    if (!j.games || !j.games.length) { $('#err').textContent = `No recent standard games found for ${user} on ${label}.`; return; }
+    if (!j.games || !j.games.length) { fieldError('#uname', `No recent standard games found for ${user} on ${label}.`); return; }
     store.set('cl:me', j.user || user);
     if (!$('#sheet').classList.contains('open')) return; // closed while the lookup was running
     found = look;
     listFound(j);
   } catch (e) {
-    $('#err').textContent = e.message || 'Something went wrong.';
+    fieldError('#uname', e.message || 'Something went wrong.');
   } finally {
     btn.disabled = false; btn.textContent = 'Find my games';
   }
@@ -817,11 +852,12 @@ async function findGames() {
 // Tapping a move lower on the page leaves the board or its explanation off screen; bring both back (DEF-06).
 function revealMove() {
   const rect = (el) => el.getBoundingClientRect();
-  const gap = 12, top = rect($('.top')).bottom + gap;
+  const pinned = (el) => ['fixed', 'sticky'].includes(getComputedStyle(el).position); // neither is, on short or zoomed-in screens
+  const gap = 12, top = (pinned($('.top')) ? rect($('.top')).bottom : 0) + gap;
   const text = rect($('#now .why') || $('#now .lead') || $('#now h2'));
   const board = rect($('#boardwrap'));
   const stacked = innerWidth <= 900;
-  const bottom = (stacked ? rect($('.controls')).top : innerHeight) - gap;
+  const bottom = (stacked && pinned($('.controls')) ? rect($('.controls')).top : innerHeight) - gap;
   let by;
   if (stacked) {
     if (board.top >= top && text.bottom <= bottom) return;
@@ -843,23 +879,24 @@ function route() {
   $('.app').hidden = $('#meta').hidden = t; $('#trainView').hidden = !t;
   document.title = t ? 'Debrief Chess — Training' : 'Debrief Chess — Game Review';
   document.querySelectorAll('.tabs a').forEach((a) => { if ((a.hash === '#training') === t) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $('#skip').setAttribute('href', t ? '#trainView' : '#main');
   if (t) training.show(location.hash); else renderAll();
 }
 function showReview() { if (onTraining()) location.hash = '#review'; }
 const training = initTraining({
-  store, esc, toast, fetchGames, maxLoad: MAX_LOAD,
+  store, esc, toast, say, fetchGames, maxLoad: MAX_LOAD,
   hasImport: () => S.api === null || !!S.api.import,
   openReview(pgn, ply, me) { store.set('cl:me', me); loadGame(pgn); go(ply); location.hash = '#review'; scrollTo(0, 0); },
 });
 
 /* ---------------------------------------------------------------- events */
 {
-  $('#bFirst').onclick = () => (S.line ? (S.line.idx = 0, renderAll()) : go(0));
+  $('#bFirst').onclick = () => (S.line ? (S.line.idx = 0, renderAll(), sayLine()) : go(0));
   $('#bPrev').onclick = () => step(-1);
   $('#bNext').onclick = () => step(1);
-  $('#bLast').onclick = () => (S.line ? (S.line.idx = S.line.sans.length, renderAll()) : go(S.moves.length));
-  $('#bFlip').onclick = () => { S.flip = !S.flip; renderAll(); };
-  $('#bestToggle').onclick = (e) => { S.showBest = !S.showBest; e.currentTarget.setAttribute('aria-pressed', S.showBest); e.currentTarget.textContent = S.showBest ? 'Hide engine move' : 'Show engine move'; renderBoard(); };
+  $('#bLast').onclick = () => (S.line ? (S.line.idx = S.line.sans.length, renderAll(), sayLine()) : go(S.moves.length));
+  $('#bFlip').onclick = () => { S.flip = !S.flip; renderAll(); say(`${S.flip ? 'Black' : 'White'} at the bottom.`); };
+  $('#bestToggle').onclick = (e) => { S.showBest = !S.showBest; e.currentTarget.textContent = S.showBest ? 'Hide engine move' : 'Show engine move'; renderBoard(); const p = S.pos[S.ply]; say(!S.showBest ? 'Engine move hidden.' : p && p.best && !S.line ? `The engine’s move here is ${sanOf(S.fens[S.ply], p.best)}.` : 'No engine move for this position yet.'); };
   $('#depthSel').onchange = (e) => { S.depth = +e.target.value; store.set('cl:depth', S.depth); loadGame(S.pgn, { sample: S.isSample, keepSide: true }); };
   $('#copyBtn').onclick = async () => {
     if (!done()) { toast('Wait for the analysis to finish'); return; }
@@ -873,25 +910,32 @@ const training = initTraining({
     // Check where the tap came from before go() redraws the list and detaches this button.
     if (t.dataset.ply) { const fromList = !!t.closest('#moments, #moves'); go(+t.dataset.ply); if (fromList) revealMove(); }
     else if (t.dataset.pv) openLine(+t.dataset.pv);
-    else if (t.dataset.li) { S.line.idx = +t.dataset.li; renderAll(); }
+    else if (t.dataset.li) { S.line.idx = +t.dataset.li; renderAll(); sayLine(); }
     else if (t.dataset.side) { S.side = t.dataset.side; S.sideKnown = true; S.flip = S.side === 'b'; store.set('cl:me', S.headers[S.side === 'w' ? 'White' : 'Black'] || null); renderAll(); }
     else if (t.dataset.game) tryLoad(pending[+t.dataset.game]);
   });
   document.addEventListener('keydown', (e) => {
-    if ($('#cardSheet').open) return; // the dialog handles its own keys
+    if (document.querySelector('dialog[open]')) return; // dialogs handle their own keys
     if ($('#sheet').classList.contains('open')) {
       if (e.key === 'Escape') closeSheet();
-      if (e.key === 'Tab') { const f = [...$('#sheet').querySelectorAll('button,textarea,input,select,label.drop')].filter((x) => !x.hidden && x.offsetParent); const a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } }
+      if (e.key === 'Tab') { const f = [...$('#sheet').querySelectorAll('button,textarea,input,select')].filter((x) => !x.hidden && x.offsetParent); const a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } }
       return;
     }
     if (onTraining() || e.target.matches('textarea,input,select')) return;
-    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // Alt+← is the browser's Back
+    const inMoves = !!e.target.closest('#moves');
+    if (inMoves && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); if (!S.line) go(Math.max(1, S.ply + (e.key === 'ArrowUp' ? -2 : 2))); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
     else if (e.key === 'Home') go(0);
     else if (e.key === 'End') go(S.moves.length);
     else if (e.key === 'Escape' && S.line) go(S.line.base);
-    else if (e.key.toLowerCase() === 'f' && !e.metaKey && !e.ctrlKey) $('#bFlip').click();
-    else if (e.key.toLowerCase() === 'b' && !e.metaKey && !e.ctrlKey) $('#bestToggle').click();
+    else if (store.get('cl:keys') === false) return; // single letters can clash with voice control, so they can be turned off
+    else if (e.key.toLowerCase() === 'f') $('#bFlip').click();
+    else if (e.key.toLowerCase() === 'b') $('#bestToggle').click();
+    else if (e.key.toLowerCase() === 'p') { $('#positionCard').open = true; $('#position').focus(); return; }
+    // The move list is one Tab stop; the arrows move through it and take the focus along.
+    if (inMoves) { const on = $('#moves .on') || $('#moves button'); if (on) on.focus({ preventScroll: true }); }
   });
 
   // swipe on the board
@@ -929,8 +973,6 @@ const training = initTraining({
   ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
   drop.addEventListener('drop', (e) => readFile(e.dataTransfer.files[0]));
-  drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#file').click(); } });
-  drop.tabIndex = 0;
 
   // blunder card
   $('#cardBtn').onclick = openCard;
@@ -939,6 +981,19 @@ const training = initTraining({
   $('#cardSave').onclick = saveCard;
   $('#cardClose').onclick = () => $('#cardSheet').close();
   $('#cardSheet').addEventListener('click', (e) => { if (e.target.id === 'cardSheet') e.target.close(); });
+
+  // accessibility settings
+  const root = document.documentElement, openA11y = () => $('#a11ySheet').showModal();
+  document.querySelectorAll('[data-a11y]').forEach((b) => { b.onclick = openA11y; });
+  $('#skip').onclick = (e) => { e.preventDefault(); $('main:not([hidden])').focus(); };
+  $('#a11yClose').onclick = () => $('#a11ySheet').close();
+  $('#a11ySheet').addEventListener('click', (e) => { if (e.target.id === 'a11ySheet') e.target.close(); });
+  $('#themeSel').value = root.dataset.theme || '';
+  $('#themeSel').onchange = (e) => { const v = e.target.value; store.set('cl:theme', v); if (v) root.dataset.theme = v; else delete root.dataset.theme; };
+  $('#contrastBox').checked = root.dataset.contrast === 'more';
+  $('#contrastBox').onchange = (e) => { store.set('cl:contrast', e.target.checked); if (e.target.checked) root.dataset.contrast = 'more'; else delete root.dataset.contrast; };
+  $('#keysBox').checked = store.get('cl:keys') !== false;
+  $('#keysBox').onchange = (e) => store.set('cl:keys', e.target.checked);
 
   // start
   addEventListener('hashchange', route);

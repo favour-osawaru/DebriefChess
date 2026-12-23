@@ -17,6 +17,7 @@ Free chess game review that explains your mistakes in plain English. Stockfish r
 | `src/app.js` | The review screen and the entry point for `public/app.js`. After editing anything in `src/`, run `npm run build`. |
 | `src/training.js` | The Training screen: patterns, plan, puzzles, progress and warm-up. |
 | `src/patterns.js` | How patterns, weekly trends and puzzle scheduling are worked out. Pure logic, covered by tests. |
+| `src/a11y.js` | Reads moves and positions out in words, understands typed moves, and keeps keyboard focus in place when the page redraws. |
 | `src/usage.js` | Decides what counts as a visit, a game opened and a review finished. |
 | `src/scan.js` | Reads a batch of games with Stockfish in the background. |
 | `src/core.js`, `src/engine.js`, `src/board.js` | Chess helpers, the Stockfish worker and board drawing, shared by both screens. |
@@ -70,6 +71,17 @@ Only daily totals are stored. No IP addresses, cookies, IDs, usernames or games.
 ## Training data
 
 Training reads a player's recent games at a fixed engine depth, so weeks can be compared with each other. Results are kept in the browser's local storage, per player, for the newest 300 games. Nothing is sent to the server, so clearing site data or changing device starts training over.
+
+## Accessibility
+
+The target is WCAG 2.2 AA, on both screens. When changing the site, keep these true:
+
+- Everything works from the keyboard, and focus never drops to the top of the page. Redraw with `paint()` or `redraw()` from `src/a11y.js`, not `innerHTML`.
+- Anything that changes away from the focus is announced with `say()`, which turns notation into words. Don't put `aria-live` on parts that redraw.
+- The position is always available as text, and a puzzle can be solved by typing the move.
+- Grades have a symbol or a shape as well as a color. Font sizes are in `rem`, so browser text size works.
+
+Visitors can pick colors, high contrast and letter shortcuts under *Accessibility settings* in the footer, or with the second Tab stop on the page.
 
 ## Free-plan limits
 
