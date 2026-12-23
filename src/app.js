@@ -842,22 +842,48 @@ function annotatedPgn() {
 
 /* ----------------------------------------------------------------- sheet */
 let pending = [];
-function openSheet() { $('#sheet').classList.add('open'); $('#err').textContent = ''; $('#games').hidden = true; $('#games').innerHTML = ''; setTimeout(() => (S.api && S.api.import ? $('#uname') : $('#pgnIn')).focus(), 30); }
-function closeSheet() { $('#sheet').classList.remove('open'); $('#games').hidden = true; $('#newBtn').focus(); }
+function openSheet() { $('#sheet').classList.add('open'); $('#err').textContent = ''; hidePicker(); setTimeout(() => (S.api && S.api.import ? $('#uname') : $('#pgnIn')).focus(), 30); }
+function closeSheet() { $('#sheet').classList.remove('open'); hidePicker(); $('#newBtn').focus(); }
+// Choosing a game is its own step: the list takes over the sheet instead of sharing it with the import form.
+function showPicker(title, note, rows) {
+  $('#sheet').classList.add('picking');
+  $('#sheetTitle').textContent = title;
+  $('#gamesNote').textContent = note;
+  $('#games').innerHTML = rows.map((r, i) => `<button data-game="${i}">${r.side ? `<span class="dot ${r.side}"></span>` : ''}<span class="g-main"><span class="g-name">${esc(r.name)}</span><span class="g-sub">${esc(r.sub.filter(Boolean).join(' · '))}</span></span><span class="g-res">${esc(r.result)}</span></button>`).join('');
+  $('#picker').hidden = false;
+  $('#games').scrollTop = 0;
+  $('#sheetTitle').focus();
+}
+function hidePicker() {
+  $('#sheet').classList.remove('picking');
+  $('#sheetTitle').textContent = 'Review a game';
+  $('#picker').hidden = true; $('#games').innerHTML = '';
+}
+function gameRow(g, me) {
+  const side = String(g.black || '').toLowerCase() === String(me).toLowerCase() ? 'b' : 'w';
+  const win = side === 'w' ? '1-0' : '0-1', loss = side === 'w' ? '0-1' : '1-0';
+  const d = g.date ? new Date(g.date) : null;
+  return {
+    side, name: side === 'w' ? g.black : g.white,
+    sub: [`As ${sideName(side)}`, cap1(g.speed || ''), d && !isNaN(d) ? d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''],
+    result: g.result === win ? 'Won' : g.result === loss ? 'Lost' : g.result === '½-½' ? 'Draw' : '',
+  };
+}
 function submit(text) {
   text = (text || '').trim();
   if (!text) { $('#err').textContent = 'Paste a PGN or choose a file first.'; return; }
   const games = splitGames(text);
-  $('#err').textContent = ''; $('#games').hidden = true;
+  $('#err').textContent = '';
   if (games.length > 1) {
     pending = games;
-    const list = $('#games');
-    list.hidden = false;
-    list.innerHTML = `<p style="margin:0;color:var(--muted);font-size:14px">This file has ${games.length} games. Pick one:</p>` + games.map((g, i) => {
-      const w = (g.match(/\[White "([^"]*)"/) || [])[1] || 'White', b = (g.match(/\[Black "([^"]*)"/) || [])[1] || 'Black';
-      const r = (g.match(/\[Result "([^"]*)"/) || [])[1] || '', d = (g.match(/\[(?:UTC)?Date "([^"]*)"/) || [])[1] || '';
-      return `<button data-game="${i}">${esc(w)} vs ${esc(b)} <span style="color:var(--muted)">· ${esc(r)} ${esc(d)}</span></button>`;
-    }).join('');
+    showPicker('Pick a game', `This file has ${games.length} games.`, games.map((g) => {
+      const tag = (re) => (g.match(re) || [])[1] || '';
+      return {
+        name: `${tag(/\[White "([^"]*)"/) || 'White'} vs ${tag(/\[Black "([^"]*)"/) || 'Black'}`,
+        sub: [tag(/\[(?:UTC)?Date "([^"]*)"/).replace(/[.?]+$/, '')],
+        result: tag(/\[Result "([^"]*)"/).replace('1/2-1/2', '½-½').replace('*', ''),
+      };
+    }));
     return;
   }
   tryLoad(games[0]);
@@ -919,7 +945,7 @@ async function findGames() {
   const label = site === 'lichess' ? 'Lichess' : 'Chess.com';
   if (!/^[A-Za-z0-9_-]{2,30}$/.test(user)) { $('#err').textContent = 'Enter your username: letters, numbers, hyphens and underscores only.'; return; }
   const btn = $('#findBtn');
-  $('#err').textContent = ''; $('#games').hidden = true;
+  $('#err').textContent = '';
   btn.disabled = true; btn.textContent = 'Finding…';
   try {
     const r = await fetch(`/api/games?site=${site}&user=${encodeURIComponent(user)}`, { headers: { accept: 'application/json' } });
@@ -930,10 +956,8 @@ async function findGames() {
     if (!j.games || !j.games.length) { $('#err').textContent = `No recent standard games found for ${user} on ${label}.`; return; }
     store.set('cl:me', j.user || user);
     pending = j.games.map((g) => g.pgn);
-    const list = $('#games');
-    list.hidden = false;
-    list.innerHTML = `<p style="margin:0;color:var(--muted);font-size:14px">${j.games.length} recent games on ${label}. Pick one:</p>` + j.games.map((g, i) =>
-      `<button data-game="${i}">${esc(g.white)} vs ${esc(g.black)} <span style="color:var(--muted)">· ${esc(g.result || '')} · ${esc(g.speed || '')} · ${esc((g.date || '').slice(0, 10))}</span></button>`).join('');
+    if (!$('#sheet').classList.contains('open')) return; // closed while the lookup was running
+    showPicker('Pick a game', `${j.user || user}’s last ${j.games.length === 1 ? 'game' : j.games.length + ' games'} on ${label}`, j.games.map((g) => gameRow(g, j.user || user)));
   } catch (e) {
     $('#err').textContent = e.message || 'Something went wrong.';
   } finally {
@@ -1025,6 +1049,7 @@ function revealMove() {
   $('#findBtn').onclick = findGames;
   $('#uname').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); findGames(); } });
   $('#closeSheet').onclick = closeSheet;
+  $('#pickBack').onclick = () => { $('#err').textContent = ''; hidePicker(); (S.api && S.api.import ? $('#uname') : $('#pgnIn')).focus(); };
   $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
   $('#goBtn').onclick = () => submit($('#pgnIn').value);
   $('#sampleBtn').onclick = () => tryLoad(SAMPLE, true);
