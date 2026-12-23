@@ -16,6 +16,7 @@ Free chess game review that explains your mistakes in plain English. Stockfish r
 | `src/patterns.js` | How patterns, weekly trends and puzzle scheduling are worked out. Pure logic, covered by tests. |
 | `src/scan.js` | Reads a batch of games with Stockfish in the background. |
 | `src/core.js`, `src/engine.js`, `src/board.js` | Chess helpers, the Stockfish worker and board drawing, shared by both screens. |
+| `src/card.js` | Draws the shareable “my worst blunder” picture in the player's browser. Bundled into `public/app.js`. |
 | `test/` | `npm test` runs the API tests, with Chess.com and Lichess mocked, and the training logic tests. |
 
 The page works without the functions too (for example as a plain file or in the claude.ai preview). The username import and the report button then stay hidden.
