@@ -6,13 +6,14 @@ import { Scan, SCAN_DEPTH, gameId } from './scan.js';
 import { NAME, sideName, other, sanOf, playLine, tally, pieces, amount, adv, povCp, povMate, effect, terminal, toWhite, cap1 } from './core.js';
 import { findPatterns, weekly, trend, patternTrend, FAIR_WEEK, puzzleId, puzzlesOf, recordTry, todaysSet, warmupSet } from './patterns.js';
 import { PIECES, xy, arrow } from './board.js';
+import { spoken, positionHTML, readMove, redraw } from './a11y.js';
 
 const MAX_KEPT = 300; // games kept per player
 const BATCH = 20;
 const pl = (n, one, many) => (n === 1 ? one : many || one + 's');
 const siteName = (s) => (s === 'lichess' ? 'Lichess' : 'Chess.com');
 
-export function initTraining({ store, esc, toast, fetchGames, maxLoad, openReview, hasImport }) {
+export function initTraining({ store, esc, toast, say, fetchGames, maxLoad, openReview, hasImport }) {
   const root = document.querySelector('#trainView');
   const $ = (s) => root.querySelector(s);
   let T = null; // { site, user, games, tries, days, bad }
@@ -59,7 +60,7 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
         render(); return;
       }
       const run = new Scan(fresh, T.user, {
-        onGame: (rec) => { if (T !== me) return; T.games.push(rec); save(); render(); },
+        onGame: (rec) => { if (T !== me) return; T.games.push(rec); save(); render(); if (scan && scan.done % 5 === 0) say(`${scan.done} of ${scan.total} games read.`); },
         onSkip: (g) => { if (T !== me) return; T.bad.push(gameId(g)); save(); },
         onProgress: () => paintProgress(),
         onEnd: ({ failed, stopped }) => {
@@ -91,10 +92,8 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
   function render() {
     if (Q) return; // never redraw under a puzzle
     const open = [...root.querySelectorAll('details[open]')].map((d) => d.dataset.id);
-    const active = root.contains(document.activeElement) && document.activeElement.id;
-    root.innerHTML = !T ? introHTML() : homeHTML();
+    redraw(root, !T ? introHTML() : homeHTML());
     root.querySelectorAll('details').forEach((d) => { if (open.includes(d.dataset.id)) d.open = true; });
-    if (active) { const el = document.getElementById(active); if (el) el.focus({ preventScroll: true }); }
   }
 
   function introHTML() {
@@ -114,7 +113,7 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
   function homeHTML() {
     const games = usable(), pats = findPatterns(games), [lead, ...rest] = pats;
     const n = T.games.length;
-    const status = scan ? `<div class="t-scan"><div class="t-scanrow"><span id="scanText" role="status">${scanText()}</span><button class="btn" id="tStop">Pause</button></div>
+    const status = scan ? `<div class="t-scan"><div class="t-scanrow"><span id="scanText">${scanText()}</span><button class="btn" id="tStop">Pause</button></div>
         <div class="progress" aria-hidden="true"><i id="scanBar" style="width:${(scan.fraction * 100).toFixed(1)}%"></i></div>
         <p class="t-muted">Keep this page open. Each game is saved as it finishes, so you can pause and carry on later.</p></div>` : '';
     return `<div class="t-head"><p><b>${esc(T.user)}</b> on ${siteName(T.site)}<span class="t-muted">, ${n} ${pl(n, 'game')} read</span></p>
@@ -141,7 +140,7 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
   }
   // The evidence: the player's own positions, with the move they chose.
   function shots(p) {
-    return p.items.length ? `<div class="t-shots">${p.items.slice(0, SHOTS).map((x) => `<button class="t-shot" data-one="${esc(puzzleId(x.g, x.e))}" data-in="${esc(p.id)}" aria-label="Try ${esc(label(x.e, x.g))} against ${esc(x.g.opp)}">${mini(x)}<b>${esc(label(x.e, x.g))}</b><span>vs ${esc(x.g.opp)}</span></button>`).join('')}</div>` : '';
+    return p.items.length ? `<div class="t-shots">${p.items.slice(0, SHOTS).map((x) => `<button class="t-shot" data-one="${esc(puzzleId(x.g, x.e))}" data-in="${esc(p.id)}">${mini(x)}<b><span class="sr">Solve the position at </span>${esc(label(x.e, x.g))}</b> <span>vs ${esc(x.g.opp)}</span></button>`).join('')}</div>` : '';
   }
   const label = (e, g) => `${e.no}${g.side === 'w' ? '.' : '…'} ${e.san}`;
   function leadHTML(p) {
@@ -220,7 +219,7 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
   }
   function setPuzzle() {
     const { g, e } = Q.list[Q.i];
-    Object.assign(Q, { g, e, chess: new Chess(e.fen), sel: null, state: 'play', counted: false, msg: null, hint: false, arrows: [], last: e.prev, promo: null, focus: null });
+    Object.assign(Q, { g, e, chess: new Chess(e.fen), sel: null, state: 'play', counted: false, msg: null, hint: false, arrows: [], last: e.prev, promo: null, focus: null, typed: false });
   }
   function count(ok) { // only the first attempt counts
     if (Q.counted) return;
@@ -271,7 +270,7 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
     }
     let A = uci === e.uci ? e.A : null;
     if (!A) {
-      q.state = 'checking'; renderPuzzle();
+      q.state = 'checking'; renderPuzzle(); say('Checking your move.');
       A = terminal(q.chess.fen());
       if (!A) {
         if (!judge || judge.failed) judge = new Engine();
@@ -296,7 +295,7 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
     }
     renderPuzzle();
   }
-  function retry() { const c = Q.counted, focus = Q.focus; setPuzzle(); Q.counted = c; Q.focus = focus; renderPuzzle(); }
+  function retry() { const { counted, focus, typed } = Q; setPuzzle(); Object.assign(Q, { counted, focus, typed }); renderPuzzle(); }
   function reveal() {
     count(false); setPuzzle(); Q.counted = true; Q.state = 'shown';
     Q.arrows = [[Q.e.P.best, 'var(--best)']];
@@ -321,14 +320,14 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
     root.innerHTML = `<div class="t-end">${dots()}<h2 tabindex="-1">${warm ? 'You’re warmed up' : 'Set finished'}</h2>
       <p class="t-big">${ok} of ${n} right on the first try.</p>
       ${warm ? `<p>Take ${pats.length === 1 ? 'this' : 'these'} into the game:</p><ul class="why">${pats.map((p) => `<li>${esc(p.habit)}</li>`).join('')}</ul>
-        <a class="btn primary" href="${T.site === 'lichess' ? 'https://lichess.org' : 'https://www.chess.com/play'}" target="_blank" rel="noopener">Play on ${siteName(T.site)}</a>`
+        <a class="btn primary" href="${T.site === 'lichess' ? 'https://lichess.org' : 'https://www.chess.com/play'}" target="_blank" rel="noopener">Play on ${siteName(T.site)}<span class="sr"> (opens in a new tab)</span></a>`
     : `<p>${ok === n ? 'These come back in a few days to check they stuck.' : 'The ones you missed come back tomorrow. The rest return in a few days.'}</p>`}
       <button class="btn${warm ? '' : ' primary'}" id="pLeave">Back to training</button></div>`;
     scrollTo(0, 0); $('h2').focus({ preventScroll: true });
   }
   function dots() {
     if (Q.list.length < 2) return '';
-    return `<ol class="t-dots" aria-label="Puzzle ${Q.i + 1} of ${Q.list.length}">${Q.list.map((_, i) => `<li class="${Q.marks[i] === true ? 'ok' : Q.marks[i] === false ? 'no' : ''}${i === Q.i && Q.state !== 'end' ? ' on' : ''}">${Q.marks[i] === true ? '✓' : Q.marks[i] === false ? '✕' : i + 1}</li>`).join('')}</ol>`;
+    return `<ol class="t-dots" aria-label="Puzzle ${Q.i + 1} of ${Q.list.length}">${Q.list.map((_, i) => `<li class="${Q.marks[i] === true ? 'ok' : Q.marks[i] === false ? 'no' : ''}${i === Q.i && Q.state !== 'end' ? ' on' : ''}"${i === Q.i && Q.state !== 'end' ? ' aria-current="step"' : ''}>${Q.marks[i] === undefined ? i + 1 : `<span aria-hidden="true">${Q.marks[i] ? '✓' : '✕'}</span><span class="sr">Puzzle ${i + 1}, ${Q.marks[i] ? 'solved' : 'missed'}</span>`}</li>`).join('')}</ol>`;
   }
 
   function squares() {
@@ -342,7 +341,7 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
       for (let c = 0; c < 8; c++) {
         const rr = flip ? 7 - r : r, ff = flip ? 7 - c : c, sq = String.fromCharCode(97 + ff) + (8 - rr), p = board[rr][ff];
         const cls = [(rr + ff) % 2 ? 'dk' : '', own(p) && Q.state === 'play' ? 'own' : '', sq === Q.sel ? 'sel' : '', targets.includes(sq) ? 'to' : '', Q.last && Q.last.slice(0, 4).match(/../g).includes(sq) ? 'last' : '', Q.hint && sq === e.P.best.slice(0, 2) ? 'hint' : ''].filter(Boolean).join(' ');
-        h += `<button role="gridcell" data-sq="${sq}" class="${cls}" tabindex="${sq === tab ? 0 : -1}" aria-label="${sq}${p ? `, ${sideName(p.color).toLowerCase()} ${NAME[p.type]}` : ''}${targets.includes(sq) ? ', can move here' : ''}"${sq === Q.sel ? ' aria-selected="true"' : ''}>${p ? `<svg viewBox="0 0 45 45" aria-hidden="true"><use href="#${p.color}${p.type}"/></svg>` : ''}${c === 0 ? `<i class="rk">${8 - rr}</i>` : ''}${r === 7 ? `<i class="fl">${sq[0]}</i>` : ''}</button>`;
+        h += `<button role="gridcell" data-sq="${sq}" class="${cls}" tabindex="${sq === tab ? 0 : -1}" aria-label="${sq}${p ? `, ${sideName(p.color).toLowerCase()} ${NAME[p.type]}` : ''}${targets.includes(sq) ? ', can move here' : ''}"${sq === Q.sel ? ' aria-selected="true"' : ''}>${p ? `<svg viewBox="0 0 45 45" aria-hidden="true"><use href="#${p.color}${p.type}"/></svg>` : ''}${c === 0 ? `<i class="rk" data-t="${8 - rr}"></i>` : ''}${r === 7 ? `<i class="fl" data-t="${sq[0]}"></i>` : ''}</button>`;
       }
       h += '</div>';
     }
@@ -362,25 +361,31 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
     : `<button class="btn primary" id="pNext">${!last ? 'Next puzzle' : Q.kind === 'one' ? 'Back to training' : 'Finish'}</button><button class="btn" id="pGame">See it in the game</button>`}</div>`;
     } else {
       side = `<h2 tabindex="-1">Find a better move than ${esc(e.san)}</h2><p>You had ${you} against ${esc(g.opp)}${when}. This is move ${e.no}.</p>
-        ${state === 'checking' ? '<p class="t-muted" role="status">Checking your move…</p>' : `<div class="t-acts"><button class="btn" id="pHint" ${Q.hint ? 'disabled' : ''}>${Q.hint ? 'Move the marked piece' : 'Hint'}</button><button class="btn" id="pShow">Show the answer</button></div>`}`;
+        ${state === 'checking' ? '<p class="t-muted">Checking your move…</p>' : `<div class="t-acts"><button class="btn" id="pHint" ${Q.hint ? 'disabled' : ''}>${Q.hint ? hintText() : 'Hint'}</button><button class="btn" id="pShow">Show the answer</button></div>
+        <form class="t-type" id="pType"><label for="pMove">Or type your move</label><div class="row"><input id="pMove" type="text" placeholder="Nf3" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="pMoveErr"><button class="btn">Play move</button></div><p class="err" id="pMoveErr" role="alert"></p></form>`}`;
     }
+    side += `<details class="t-pos"${Q.posOpen ? ' open' : ''}><summary>Position in words</summary>${positionHTML(Q.chess.fen())}</details>`;
     root.innerHTML = `<div class="t-solve"><div class="t-bar"><button class="btn" id="pLeave">Leave</button>${dots()}<span class="t-muted">${esc(Q.title)}</span></div>
       <div class="t-board" role="grid" aria-label="Chess board, ${you} at the bottom">${squares()}</div>
-      <div class="t-side" aria-live="polite">${side}</div></div>`;
+      <div class="t-side">${side}</div></div>`;
     if (fresh) { scrollTo(0, 0); $('.t-side h2').focus({ preventScroll: true }); }
     else if (msg || Q.promo) {
       const h = $('.t-side h2'); h.focus({ preventScroll: true });
+      if (msg) say(msg.lines.join(' '));
       const acts = $('.t-acts') || $('.t-side'), over = acts.getBoundingClientRect().bottom - innerHeight + 12;
       if (over > 0) scrollBy({ top: over, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    } else if (inBoard || Q.focus) { const s = $(`[data-sq="${Q.focus || Q.sel}"]`); if (s) s.focus({ preventScroll: true }); }
+    } else if (Q.typed && state === 'play') { $('#pMove').focus({ preventScroll: true }); }
+    else if (inBoard || Q.focus) { const s = $(`[data-sq="${Q.focus || Q.sel}"]`); if (s) s.focus({ preventScroll: true }); }
   }
+  const hintText = () => { const sq = Q.e.P.best.slice(0, 2); return `Move the ${NAME[Q.chess.get(sq).type]} on ${sq}`; };
   function tapSquare(sq) {
     if (Q.state !== 'play' || Q.promo) return;
     const p = Q.chess.get(sq);
-    Q.focus = sq;
+    Q.focus = sq; Q.typed = false;
     if (Q.sel && Q.sel !== sq && Q.chess.moves({ square: Q.sel, verbose: true }).some((m) => m.to === sq)) { play(Q.sel, sq); return; }
     Q.sel = p && p.color === Q.g.side && Q.sel !== sq ? sq : null;
     renderPuzzle();
+    if (Q.sel) { const to = Q.chess.moves({ square: sq, verbose: true }).map((m) => m.to); say(`${cap1(NAME[p.type])} selected. ${to.length ? `Can move to ${[...new Set(to)].join(', ')}.` : 'It has no legal moves.'}`); }
   }
 
   /* ------------------------------------------------------------- events */
@@ -394,7 +399,7 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
     tCheck: () => readGames(false), tMore: () => readGames(true),
     tToday: () => once('today', 'Today’s puzzles'), tWarm: () => once('warmup', 'Warm-up'),
     pLeave: () => leave(), pNext: () => next(), pRetry: () => retry(), pShow: () => reveal(),
-    pHint: () => { count(false); Q.hint = true; renderPuzzle(); },
+    pHint: () => { count(false); Q.hint = true; Q.focus = Q.e.P.best.slice(0, 2); Q.typed = false; renderPuzzle(); say(`Hint: ${hintText()}.`); },
     pGame: () => { const { g, e } = Q; openReview(g.pgn, e.ply, T.user); },
   };
   let dragged = false;
@@ -415,10 +420,17 @@ export function initTraining({ store, esc, toast, fetchGames, maxLoad, openRevie
     }
     if (actions[b.id]) actions[b.id]();
   });
+  root.addEventListener('toggle', (ev) => { if (Q && ev.target.matches('.t-pos')) Q.posOpen = ev.target.open; }, true);
   root.addEventListener('submit', (ev) => {
     ev.preventDefault();
+    if (ev.target.id === 'pType') {
+      const m = readMove(Q.chess, $('#pMove').value);
+      if (m.error) { $('#pMoveErr').textContent = m.error; $('#pMove').setAttribute('aria-invalid', 'true'); $('#pMove').select(); return; }
+      Q.typed = true; play(m.from, m.to, m.promotion);
+      return;
+    }
     const site = $('#tSite').value, user = $('#tUser').value.trim();
-    if (!/^[A-Za-z0-9_-]{2,30}$/.test(user)) { store.set('cl:user', { site, user }); error = 'Enter your username: letters, numbers, hyphens and underscores only.'; render(); return; }
+    if (!/^[A-Za-z0-9_-]{2,30}$/.test(user)) { store.set('cl:user', { site, user }); error = 'Enter your username: letters, numbers, hyphens and underscores only.'; render(); $('#tUser').setAttribute('aria-invalid', 'true'); $('#tUser').focus(); return; }
     store.set('cl:user', { site, user });
     T = load(site, user);
     readGames(false);
