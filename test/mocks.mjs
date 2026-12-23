@@ -1,4 +1,7 @@
 // Fake Chess.com / Lichess responses and an in-memory KV namespace, shaped like the real APIs.
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+
 const PGN_A = '[Event "Live Chess"]\n[Site "Chess.com"]\n[White "Favour_E"]\n[Black "opp1"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0';
 const PGN_B = '[Event "Live Chess"]\n[Site "Chess.com"]\n[White "opp2"]\n[Black "Favour_E"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1';
 const PGN_C = '[Event "Rated Blitz game"]\n[Site "https://lichess.org/x"]\n[White "favour_e"]\n[Black "bob"]\n[Result "1/2-1/2"]\n\n1. e4 e5 1/2-1/2';
@@ -43,4 +46,17 @@ export function memoryKV() {
     async get(k, type) { const v = m.get(k); return v === undefined ? null : type === 'json' ? JSON.parse(v) : v; },
     async list({ prefix = '', limit = 1000 } = {}) { return { keys: [...m.keys()].filter((k) => k.startsWith(prefix)).sort().slice(0, limit).map((name) => ({ name })) }; },
   };
+}
+
+// A real SQLite database behind the few D1 calls the site uses.
+export function memoryD1() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(fs.readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const wrap = (sql, args = []) => ({
+    bind: (...a) => wrap(sql, a),
+    async run() { return db.prepare(sql).run(...args); },
+    async first() { return db.prepare(sql).get(...args) ?? null; },
+    async all() { return { results: db.prepare(sql).all(...args) }; },
+  });
+  return { _db: db, prepare: (sql) => wrap(sql) };
 }
