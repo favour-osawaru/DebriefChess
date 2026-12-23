@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Debrief Chess — Stats</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* The owner's page. Same desk as the review: a scoresheet with one line per day.
+   Every bar shares one scale, so the drop from visits to finished reviews reads across a line. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f6f5f2,#111213);--card:light-dark(#ffffff,#1b1c1e);--ink:light-dark(#151619,#f1f1ef);
+ --muted:light-dark(#66676d,#a2a3a9);--line:light-dark(#e4e2dc,#2b2c30);--soft:light-dark(#efede8,#232427);
+ --bar:light-dark(#94694a,#b98f6b);--err:light-dark(#b42318,#ff8f85)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-feature-settings:"tnum" 1}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:8px}
+main{max-width:760px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) max(4vw,16px) 48px}
+.home{display:inline-flex;align-items:center;min-height:44px;color:var(--muted);font-size:15px}
+h1{margin:8px 0 0;font-size:28px;line-height:1.15;letter-spacing:-.015em;font-weight:650}
+.head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:15px}
+.btn:hover{background:var(--soft)}
+.btn[aria-pressed=true],.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn[disabled]{opacity:.5;cursor:default}
+.range{display:flex;gap:8px;flex-wrap:wrap}
+.msg{color:var(--muted);margin:16px 0;max-width:60ch}.msg.bad{color:var(--err)}
+#lock{max-width:420px}
+#lock label{display:block;font-weight:600;margin:20px 0 6px}
+#key{width:100%;min-height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--muted);background:var(--card)}
+#lock .btn{margin-top:12px}
+dl{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:0 0 28px}
+dl div{display:flex;flex-direction:column}
+dt{color:var(--muted);font-size:15px}
+dd{margin:0;font-size:34px;line-height:1.15;font-weight:650;letter-spacing:-.02em}
+dd small{display:block;font-size:14px;line-height:1.4;font-weight:400;letter-spacing:0;color:var(--muted)}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th,td{text-align:left;vertical-align:top;padding:9px 12px 11px 0}
+thead th{font-size:14px;line-height:1.3;font-weight:500;color:var(--muted);vertical-align:bottom;border-bottom:1px solid var(--ink)}
+tbody th{font-weight:500;font-size:15px}
+tbody th span{white-space:nowrap}
+tbody tr+tr>*{border-top:1px solid var(--line)}
+td.zero{color:var(--muted)}
+.bar{display:block;height:6px;margin-top:3px;border-radius:0 3px 3px 0;background:var(--bar);min-width:2px}
+.about{margin-top:32px;font-size:15px;color:var(--muted);max-width:65ch}
+.about p{margin:0 0 10px}
+.about label{display:flex;gap:10px;align-items:center;min-height:44px;color:var(--ink)}
+.about input{width:20px;height:20px;accent-color:var(--ink);flex:none}
+@media (max-width:560px){dl{grid-template-columns:repeat(2,1fr)}th,td{padding-right:8px}thead th{font-size:13px}tbody th{font-size:14px}}
+@media (forced-colors:active){.bar{background:CanvasText}}
+</style>
+</head>
+<body>
+<main>
+  <a class="home" href="/">Back to Debrief Chess</a>
+  <div class="head">
+    <h1>How people use the site</h1>
+    <div class="range" id="range" role="group" aria-label="Days to show" hidden>
+      <button class="btn" data-days="7">7 days</button><button class="btn" data-days="30">30 days</button><button class="btn" data-days="90">90 days</button>
+    </div>
+  </div>
+
+  <form id="lock" hidden>
+    <p class="msg">This page is only for the site’s owner.</p>
+    <input type="text" name="username" autocomplete="username" value="debriefchess-owner" hidden>
+    <label for="key">Owner key</label>
+    <input id="key" type="password" autocomplete="current-password" required aria-describedby="keyHelp">
+    <p class="msg" id="keyHelp">The ADMIN_TOKEN secret from the site’s Cloudflare settings.</p>
+    <button class="btn primary">Show stats</button>
+  </form>
+
+  <p class="msg" id="msg" role="status"></p>
+  <button class="btn" id="retry" hidden>Try again</button>
+
+  <div id="stats" hidden>
+    <dl id="totals"></dl>
+    <table>
+      <thead><tr><th scope="col">Day</th><th scope="col">Visits</th><th scope="col">Return visits</th><th scope="col">Games opened</th><th scope="col">Reviews finished</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <div class="about" id="about" hidden>
+    <p>A visit is one browser on one day, counted once it taps, types or scrolls, so most bots are left out. A return visit is a browser that has been here on an earlier day. Return visits are part of the visits total.</p>
+    <p>Each game counts once per browser, and the sample game doesn’t count. Days are in US Central time.</p>
+    <label><input type="checkbox" id="mine"> Leave my own visits from this browser out</label>
+    <button class="btn" id="forget">Sign out</button>
+  </div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const get = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const set = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } };
+  const num = (n) => n.toLocaleString();
+  let key = get('cl:owner'), days = 7, run = 0;
+
+  function say(text, bad) { $('msg').textContent = text; $('msg').classList.toggle('bad', !!bad); }
+  function lock(text) {
+    key = null; set('cl:owner', null); run++;
+    $('lock').hidden = false; $('range').hidden = $('stats').hidden = $('about').hidden = $('retry').hidden = true;
+    say(text || '', !!text); $('key').value = ''; $('key').focus();
+  }
+  async function load() {
+    const mine = ++run;
+    $('retry').hidden = true;
+    document.querySelectorAll('[data-days]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.days === days));
+    say('Loading…');
+    let r, j;
+    try { r = await fetch('/api/usage?days=' + days, { headers: { authorization: 'Bearer ' + key }, cache: 'no-store' }); j = await r.json(); } catch { r = null; }
+    if (mine !== run) return;
+    if (r && r.status === 403) return lock('That key didn’t match. Check it and try again.');
+    if (!r || !r.ok) {
+      $('lock').hidden = true; $('stats').hidden = true; $('retry').hidden = false;
+      return say(j && j.error === 'storage_not_configured' ? 'The counts database isn’t connected to the site yet.' : 'Couldn’t load the stats. Check your connection.', true);
+    }
+    set('cl:owner', key);
+    if (get('cl:nocount') === null) set('cl:nocount', true);
+    $('mine').checked = get('cl:nocount') === true;
+    $('lock').hidden = true; $('range').hidden = $('about').hidden = false;
+    show(j);
+  }
+  function show({ days: list, since }) {
+    $('stats').hidden = !list.length;
+    if (!list.length) return say('No visits counted yet. They show up here as soon as someone uses the site.');
+    const start = new Date(since + 'T12:00:00');
+    say(list.length < days ? 'Counting began ' + start.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) + '.' : '');
+    const cols = list.map((d) => [d.visit_new + d.visit_back, d.visit_back, d.game, d.review]);
+    const sum = [0, 1, 2, 3].map((i) => cols.reduce((s, c) => s + c[i], 0));
+    const share = sum[0] ? Math.round(sum[1] / sum[0] * 100) + '% of visits' : '';
+    $('totals').innerHTML = ['Visits', 'Return visits', 'Games opened', 'Reviews finished'].map((t, i) => `<div><dt>${t}</dt><dd>${num(sum[i])}${i === 1 && share ? `<small>${share}</small>` : ''}</dd></div>`).join('');
+    const max = Math.max(1, ...cols.flat());
+    $('rows').innerHTML = list.map((d, i) => {
+      const at = new Date(d.day + 'T12:00:00'), part = (o) => `<span>${at.toLocaleDateString(undefined, o)}</span>`;
+      const day = part({ weekday: 'short' }) + ' ' + part({ month: 'short', day: 'numeric' });
+      return `<tr><th scope="row">${i ? day : 'Today'}</th>${cols[i].map((n) => (n ? `<td>${num(n)}<span class="bar" style="width:${n / max * 100}%"></span></td>` : '<td class="zero">0</td>')).join('')}</tr>`;
+    }).join('');
+  }
+
+  $('lock').onsubmit = (e) => { e.preventDefault(); key = $('key').value.trim(); if (key) load(); };
+  $('range').onclick = (e) => { const b = e.target.closest('[data-days]'); if (b) { days = +b.dataset.days; load(); } };
+  $('retry').onclick = load;
+  $('mine').onchange = (e) => set('cl:nocount', e.target.checked);
+  $('forget').onclick = () => lock();
+  if (key) load(); else lock();
+})();
+</script>
+</body>
+</html>

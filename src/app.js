@@ -4,6 +4,7 @@ import { Engine } from './engine.js';
 import { initTraining } from './training.js';
 import { PIECES, xy as boardXY, arrow as boardArrow } from './board.js';
 import { drawCard } from './card.js';
+import { initUsage } from './usage.js';
 
 /* ------------------------------------------------------------------ data */
 const SAMPLE = `[Event "Casual game"]
@@ -35,6 +36,18 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
 };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ----------------------------------------------------------------- usage */
+const usage = initUsage({
+  store,
+  today: () => new Date().toLocaleDateString('en-CA'),
+  send(event) {
+    fetch('/api/usage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event }), keepalive: true }).catch(() => { /* a missed count is fine */ });
+  },
+});
+if (!navigator.webdriver) {
+  for (const t of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(t, (e) => { if (e.isTrusted) usage.active(); }, { capture: true, passive: true });
+}
 
 /* ---------------------------------------------------------------- engine */
 let engine = null;
@@ -76,11 +89,11 @@ function splitGames(text) {
   return games.length ? games : [text.trim()];
 }
 
-function loadGame(pgn, { sample = false, keepSide = false } = {}) {
+function loadGame(pgn, { sample = false, keepSide = false, restored = false } = {}) {
   const { moves, headers } = parse(pgn);
   S.gen++;
   if (engine) engine.stop();
-  S.pgn = pgn; S.headers = headers; S.moves = moves; S.isSample = sample;
+  S.pgn = pgn; S.headers = headers; S.moves = moves; S.isSample = sample; S.restored = restored;
   S.fens = [moves[0].before, ...moves.map((m) => m.after)];
   S.startMove = +S.fens[0].split(' ')[5] || 1;
   S.firstColorOffset = moves[0].color === 'b' ? 1 : 0;
@@ -95,6 +108,7 @@ function loadGame(pgn, { sample = false, keepSide = false } = {}) {
   }
   S.flip = S.side === 'b';
   store.set('cl:last', { pgn, sample });
+  if (!sample) usage.game(gameKey(), restored);
   renderAll();
   analyse(S.gen);
 }
@@ -104,7 +118,7 @@ async function analyse(gen) {
   const key = 'cl:i:' + S.depth + ':' + hash(S.fens.join('|'));
   const cached = store.get(key);
   if (cached && cached.length === S.fens.length) {
-    S.pos = cached; S.analysing = false; S.checked = true; grade(); renderAll(); return;
+    S.pos = cached; S.analysing = false; S.checked = true; countReview(S.restored); grade(); renderAll(); return;
   }
   if (!engine) engine = new Engine(engineFailed);
   if (S.engineError) { renderAll(); return; }
@@ -130,10 +144,12 @@ async function analyse(gen) {
   await deepen(gen);
   if (gen !== S.gen) return;
   S.checked = true;
+  countReview();
   store.set(key, S.pos);
   renderAll();
 }
 
+function countReview(quiet) { if (!S.isSample) usage.review(gameKey(), quiet); }
 
 function grade() {
   for (let i = 1; i < S.fens.length; i++) {
@@ -930,6 +946,6 @@ const training = initTraining({
   detectApi();
   const d = store.get('cl:depth'); if ([12, 16, 20].includes(d)) { S.depth = d; $('#depthSel').value = String(d); }
   const last = store.get('cl:last');
-  try { if (last && last.pgn) loadGame(last.pgn, { sample: last.sample }); else loadGame(SAMPLE, { sample: true }); }
+  try { if (last && last.pgn) loadGame(last.pgn, { sample: last.sample, restored: true }); else loadGame(SAMPLE, { sample: true }); }
   catch { loadGame(SAMPLE, { sample: true }); }
 }
