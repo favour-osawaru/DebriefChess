@@ -1,5 +1,5 @@
-// GET /api/games?site=chesscom|lichess&user=NAME
-// Fetches the player's most recent standard games (newest first) so the browser doesn't have to:
+// GET /api/games?site=chesscom|lichess&user=NAME&max=20
+// Fetches the player's most recent standard games (newest first, up to 100) so the browser doesn't have to:
 // Chess.com's API can refuse browser requests (CORS), and both sites want a User-Agent that says who is calling.
 const VERSION = '1.0.0';
 
@@ -10,7 +10,9 @@ function json(data, status = 200, cache = 'no-store') {
   });
 }
 
-const MAX_GAMES = 20;
+const DEFAULT_GAMES = 20;
+const MAX_GAMES = 100;
+const MAX_MONTHS = 12; // Chess.com serves one month per request; stop looking back after this many
 const USER_RE = /^[A-Za-z0-9_-]{2,30}$/;
 const ARCHIVE_RE = /^https:\/\/api\.chess\.com\/pub\/player\/[a-z0-9_-]+\/games\/\d{4}\/\d{2}$/;
 
@@ -21,10 +23,13 @@ export async function onRequestGet({ request, env }) {
   if (site !== 'chesscom' && site !== 'lichess') return json({ error: 'bad_site', message: 'site must be chesscom or lichess.' }, 400);
   if (!USER_RE.test(user)) return json({ error: 'bad_user', message: 'Usernames use letters, numbers, hyphens and underscores only.' }, 400);
 
+  const asked = parseInt(url.searchParams.get('max'), 10);
+  const max = asked > 0 ? Math.min(asked, MAX_GAMES) : DEFAULT_GAMES;
+
   const ua = `DebriefChess/${VERSION} (+https://${url.host}; contact: ${env.CONTACT_EMAIL || 'not set'})`;
   const label = site === 'lichess' ? 'Lichess' : 'Chess.com';
   try {
-    const result = site === 'chesscom' ? await fromChessCom(user, ua) : await fromLichess(user, ua);
+    const result = site === 'chesscom' ? await fromChessCom(user, ua, max) : await fromLichess(user, ua, max);
     if (result === null) return json({ error: 'not_found', message: `No ${label} player called ${user}.` }, 404);
     return json(result, 200, 'public, max-age=60');
   } catch (err) {
@@ -40,7 +45,7 @@ function resultFromPgn(pgn) {
   return m ? m[1].replace('1/2-1/2', '½-½') : '';
 }
 
-async function fromChessCom(user, ua) {
+async function fromChessCom(user, ua, max) {
   const opts = { headers: { 'user-agent': ua, accept: 'application/json' }, cf: { cacheTtl: 60 } };
   const lower = user.toLowerCase();
   const a = await fetch(`https://api.chess.com/pub/player/${lower}/games/archives`, opts);
@@ -50,10 +55,11 @@ async function fromChessCom(user, ua) {
 
   const games = [];
   let canonical = user;
-  // Newest month first; a second month only if the first has fewer than MAX_GAMES games.
-  const months = archives.filter((href) => ARCHIVE_RE.test(href)).slice(-2).reverse(); // only Chess.com archive URLs
+  let more = false; // older games exist beyond the ones returned
+  // Newest month first; older months only until there are enough games.
+  const months = archives.filter((href) => ARCHIVE_RE.test(href)).slice(-MAX_MONTHS).reverse(); // only Chess.com archive URLs
   for (const href of months) {
-    if (games.length >= MAX_GAMES) break;
+    if (games.length >= max) { more = true; break; }
     const r = await fetch(href, opts);
     if (!r.ok) throw fail(r.status);
     const month = (await r.json()).games || [];
@@ -61,7 +67,7 @@ async function fromChessCom(user, ua) {
       .filter((g) => g.rules === 'chess' && typeof g.pgn === 'string' && g.pgn.length < 200000)
       .sort((x, y) => (y.end_time || 0) - (x.end_time || 0))
       .forEach((g) => {
-        if (games.length >= MAX_GAMES) return;
+        if (games.length >= max) { more = true; return; }
         const white = g.white && g.white.username, black = g.black && g.black.username;
         if (white && white.toLowerCase() === lower) canonical = white;
         if (black && black.toLowerCase() === lower) canonical = black;
@@ -71,12 +77,12 @@ async function fromChessCom(user, ua) {
         });
       });
   }
-  return { site: 'chesscom', user: canonical, games };
+  return { site: 'chesscom', user: canonical, games, more };
 }
 
-async function fromLichess(user, ua) {
+async function fromLichess(user, ua, max) {
   // Ask for a few extra so variant games (filtered out below) don't leave the list short.
-  const q = new URLSearchParams({ max: String(MAX_GAMES + 10), pgnInJson: 'true', clocks: 'true', opening: 'true', sort: 'dateDesc' });
+  const q = new URLSearchParams({ max: String(max + 10), pgnInJson: 'true', clocks: 'true', opening: 'true', sort: 'dateDesc' });
   const r = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(user)}?${q}`, {
     headers: { 'user-agent': ua, accept: 'application/x-ndjson' },
   });
@@ -84,11 +90,13 @@ async function fromLichess(user, ua) {
   if (!r.ok) throw fail(r.status);
   const games = [];
   let canonical = user;
-  for (const line of (await r.text()).split('\n')) {
-    if (!line.trim() || games.length >= MAX_GAMES) continue;
+  const lines = (await r.text()).split('\n').filter((l) => l.trim());
+  let more = lines.length >= max + 10; // Lichess had at least as many as we asked for
+  for (const line of lines) {
     let g;
     try { g = JSON.parse(line); } catch { continue; }
     if (g.variant !== 'standard' || typeof g.pgn !== 'string') continue;
+    if (games.length >= max) { more = true; break; }
     const white = g.players && g.players.white && g.players.white.user && g.players.white.user.name;
     const black = g.players && g.players.black && g.players.black.user && g.players.black.user.name;
     if (white && white.toLowerCase() === user.toLowerCase()) canonical = white;
@@ -98,5 +106,5 @@ async function fromLichess(user, ua) {
       speed: g.speed || '', date: g.lastMoveAt || g.createdAt ? new Date(g.lastMoveAt || g.createdAt).toISOString() : null,
     });
   }
-  return { site: 'lichess', user: canonical, games };
+  return { site: 'lichess', user: canonical, games, more };
 }

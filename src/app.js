@@ -845,16 +845,19 @@ let pending = [];
 function openSheet() { $('#sheet').classList.add('open'); $('#err').textContent = ''; hidePicker(); setTimeout(() => (S.api && S.api.import ? $('#uname') : $('#pgnIn')).focus(), 30); }
 function closeSheet() { $('#sheet').classList.remove('open'); hidePicker(); $('#newBtn').focus(); }
 // Choosing a game is its own step: the list takes over the sheet instead of sharing it with the import form.
+let found = null; // the username lookup behind the list: { site, user, label, count }
 function showPicker(title, note, rows) {
   $('#sheet').classList.add('picking');
   $('#sheetTitle').textContent = title;
   $('#gamesNote').textContent = note;
   $('#games').innerHTML = rows.map((r, i) => `<button data-game="${i}">${r.side ? `<span class="dot ${r.side}"></span>` : ''}<span class="g-main"><span class="g-name">${esc(r.name)}</span><span class="g-sub">${esc(r.sub.filter(Boolean).join(' · '))}</span></span><span class="g-res">${esc(r.result)}</span></button>`).join('');
   $('#picker').hidden = false;
-  $('#games').scrollTop = 0;
+  $('#perPage').hidden = $('#moreRow').hidden = !found;
+  $('#gameScroll').scrollTop = 0;
   $('#sheetTitle').focus();
 }
 function hidePicker() {
+  found = null;
   $('#sheet').classList.remove('picking');
   $('#sheetTitle').textContent = 'Review a game';
   $('#picker').hidden = true; $('#games').innerHTML = '';
@@ -939,6 +942,43 @@ async function detectApi() {
     renderAll();
   } catch { /* no API on this host */ }
 }
+const MAX_LOAD = 100; // same cap as /api/games
+async function fetchGames({ site, user, label, count }) {
+  const r = await fetch(`/api/games?site=${site}&user=${encodeURIComponent(user)}&max=${count}`, { headers: { accept: 'application/json' } });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 404) throw new Error(`No ${label} player called ${user}. Check the spelling.`);
+  if (!r.ok) throw new Error(j.message || `Couldn’t reach ${label} right now. Try again, or paste a PGN instead.`);
+  return j;
+}
+function listFound(j) {
+  const me = j.user || found.user, n = j.games.length;
+  pending = j.games.map((g) => g.pgn);
+  showPicker('Pick a game', `${me}’s last ${n === 1 ? 'game' : n + ' games'} on ${found.label}`, j.games.map((g) => gameRow(g, me)));
+  const full = found.count >= MAX_LOAD;
+  $('#loadMore').hidden = !j.more || full;
+  $('#loadMore').textContent = `Load ${Math.min(+$('#perPage').value, MAX_LOAD - found.count)} more`;
+  $('#listEnd').textContent = !j.more ? 'No older games found.' : full ? `That’s the most this list can load. For an older game, go back and paste its PGN.` : '';
+}
+// Reload the open list with a new total. "more" keeps your place; a new amount starts again from the top.
+async function reload(count, more) {
+  const look = found, before = $('#games').children.length, top = $('#gameScroll').scrollTop;
+  const btn = $('#loadMore'), sel = $('#perPage'), label = btn.textContent;
+  $('#err').textContent = '';
+  btn.disabled = sel.disabled = true; btn.textContent = 'Loading…';
+  try {
+    const j = await fetchGames({ ...look, count });
+    if (found !== look) return; // went back, closed, or picked a game meanwhile
+    look.count = count;
+    listFound(j);
+    if (more) { $('#gameScroll').scrollTop = top; const next = $('#games').children[before]; if (next) next.focus({ preventScroll: true }); }
+  } catch (e) {
+    if (found !== look) return;
+    btn.textContent = label;
+    $('#err').textContent = e.message || 'Something went wrong.';
+  } finally {
+    btn.disabled = sel.disabled = false;
+  }
+}
 async function findGames() {
   const site = $('#site').value === 'lichess' ? 'lichess' : 'chesscom';
   const user = $('#uname').value.trim();
@@ -948,16 +988,14 @@ async function findGames() {
   $('#err').textContent = '';
   btn.disabled = true; btn.textContent = 'Finding…';
   try {
-    const r = await fetch(`/api/games?site=${site}&user=${encodeURIComponent(user)}`, { headers: { accept: 'application/json' } });
-    const j = await r.json().catch(() => ({}));
-    if (r.status === 404) throw new Error(`No ${label} player called ${user}. Check the spelling.`);
-    if (!r.ok) throw new Error(j.message || `Couldn’t reach ${label} right now. Try again, or paste a PGN instead.`);
+    const look = { site, user, label, count: +$('#perPage').value };
+    const j = await fetchGames(look);
     store.set('cl:user', { site, user });
     if (!j.games || !j.games.length) { $('#err').textContent = `No recent standard games found for ${user} on ${label}.`; return; }
     store.set('cl:me', j.user || user);
-    pending = j.games.map((g) => g.pgn);
     if (!$('#sheet').classList.contains('open')) return; // closed while the lookup was running
-    showPicker('Pick a game', `${j.user || user}’s last ${j.games.length === 1 ? 'game' : j.games.length + ' games'} on ${label}`, j.games.map((g) => gameRow(g, j.user || user)));
+    found = look;
+    listFound(j);
   } catch (e) {
     $('#err').textContent = e.message || 'Something went wrong.';
   } finally {
@@ -1049,6 +1087,9 @@ function revealMove() {
   $('#findBtn').onclick = findGames;
   $('#uname').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); findGames(); } });
   $('#closeSheet').onclick = closeSheet;
+  const per = store.get('cl:per'); if ([20, 25, 50].includes(per)) $('#perPage').value = String(per);
+  $('#perPage').onchange = (e) => { store.set('cl:per', +e.target.value); reload(+e.target.value, false); };
+  $('#loadMore').onclick = () => reload(Math.min(MAX_LOAD, found.count + +$('#perPage').value), true);
   $('#pickBack').onclick = () => { $('#err').textContent = ''; hidePicker(); (S.api && S.api.import ? $('#uname') : $('#pgnIn')).focus(); };
   $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
   $('#goBtn').onclick = () => submit($('#pgnIn').value);

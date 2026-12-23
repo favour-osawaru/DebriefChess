@@ -134,8 +134,11 @@ textarea{width:100%;min-height:150px;border-radius:14px;border:1px solid var(--l
 .picker{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0}
 .picker[hidden]{display:none}
 .pickhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.pickhead p{overflow-wrap:anywhere}.pickhead .btn{flex:none}
-.games{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:0 -22px -22px;padding:0 10px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#gamesNote{overflow-wrap:anywhere}
+#perPage{padding-right:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23808187' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+#perPage[hidden],.more[hidden],.more [hidden]{display:none}
+.more{padding:14px 12px 8px;text-align:center}.more .btn{width:100%;min-height:52px}.more p:empty{display:none}
+.gamescroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:0 -22px -22px;padding:0 10px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .games button{width:100%;display:flex;align-items:center;gap:14px;text-align:left;min-height:68px;padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:none}
 @media (hover:hover){.games button:hover{background:var(--soft)}}
 .games button:focus-visible{outline-offset:-2px}
@@ -241,8 +244,13 @@ textarea{width:100%;min-height:150px;border-radius:14px;border:1px solid var(--l
  <div class="panel">
   <div class="row" style="justify-content:space-between"><h2 id="sheetTitle" tabindex="-1">Review a game</h2><button class="btn ghost" id="closeSheet" aria-label="Close">✕</button></div>
   <div class="picker" id="picker" hidden>
-   <div class="pickhead"><p id="gamesNote"></p><button class="btn" id="pickBack">Back</button></div>
-   <div class="games" id="games"></div>
+   <p id="gamesNote" aria-live="polite"></p>
+   <div class="pickhead"><button class="btn" id="pickBack">Back</button>
+    <select class="btn" id="perPage" aria-label="How many games to load"><option value="20">Load 20 at a time</option><option value="25">Load 25 at a time</option><option value="50">Load 50 at a time</option></select></div>
+   <div class="gamescroll" id="gameScroll">
+    <div class="games" id="games"></div>
+    <div class="more" id="moreRow"><button class="btn" id="loadMore">Load more</button><p id="listEnd"></p></div>
+   </div>
   </div>
   <div id="importUser" class="import" hidden>
    <p>Pull in your recent games by username.</p>
