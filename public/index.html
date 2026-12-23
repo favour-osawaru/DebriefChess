@@ -135,7 +135,7 @@ textarea{width:100%;min-height:150px;border-radius:14px;border:1px solid var(--l
 .picker[hidden]{display:none}
 .pickhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #gamesNote{overflow-wrap:anywhere}
-#perPage{padding-right:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23808187' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+#perPage,#cardPick{padding-right:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23808187' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
 #perPage[hidden],.more[hidden],.more [hidden]{display:none}
 .more{padding:14px 12px 8px;text-align:center}.more .btn{width:100%;min-height:52px}.more p:empty{display:none}
 .gamescroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:0 -22px -22px;padding:0 10px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
@@ -189,6 +189,13 @@ textarea{width:100%;min-height:150px;border-radius:14px;border:1px solid var(--l
  .acc .big{font-size:34px}
  .top .btn span{display:none}
 }
+/* blunder card */
+#cardBtn{width:100%;margin-top:12px}#cardBtn[hidden],.cardsheet [hidden]{display:none}
+.cardsheet{border:0;padding:0;background:none;color:inherit;width:min(440px,calc(100vw - 24px));max-width:none;max-height:none;overflow:visible}
+.cardsheet::backdrop{background:rgba(10,10,12,.45);backdrop-filter:blur(6px)}
+.cardsheet .panel{max-height:calc(100dvh - 24px);width:100%}
+.cardsheet img{display:block;align-self:center;flex:none;height:clamp(220px,calc(100dvh - 340px),620px);width:auto;max-width:100%;aspect-ratio:9/16;border-radius:14px;background:#111213}
+.cardacts .btn{flex:1}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -221,7 +228,7 @@ textarea{width:100%;min-height:150px;border-radius:14px;border:1px solid var(--l
  <aside class="coach">
   <section class="card now" id="now" aria-live="polite"></section>
   <section class="card" id="summary"></section>
-  <section class="card" id="momentsCard"><h3>Key moments</h3><div class="moments" id="moments"></div></section>
+  <section class="card" id="momentsCard"><h3>Key moments</h3><div class="moments" id="moments"></div><button class="btn" id="cardBtn" aria-haspopup="dialog" hidden></button></section>
   <section class="card">
    <h3>Moves</h3>
    <div class="moves" id="moves"></div>
@@ -274,6 +281,15 @@ textarea{width:100%;min-height:150px;border-radius:14px;border:1px solid var(--l
   </div>
  </div>
 </div>
+<dialog class="cardsheet" id="cardSheet" aria-labelledby="cardTitle">
+ <div class="panel">
+  <div class="row" style="justify-content:space-between"><h2 id="cardTitle">Share this card</h2><button class="btn ghost" id="cardClose" aria-label="Close">✕</button></div>
+  <img id="cardImg" width="1080" height="1920" alt="">
+  <select class="btn" id="cardPick" aria-label="Move on the card"></select>
+  <p id="cardNote" role="status"></p>
+  <div class="row cardacts"><button class="btn primary" id="cardShare">Share</button><button class="btn" id="cardSave">Save image</button></div>
+ </div>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="sr" id="live" aria-live="polite"></div>
 <script src="app.js"></script>

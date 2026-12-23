@@ -1,4 +1,5 @@
 import { Chess } from 'chess.js';
+import { drawCard } from './card.js';
 
 /* ------------------------------------------------------------------ data */
 const SAMPLE = `[Event "Casual game"]
@@ -29,6 +30,7 @@ const S = {
   ply: 0, flip: false, side: 'w', showBest: false, depth: 16, gen: 0,
   line: null, // { base, sans, fens, moves, idx }
   engineError: false, analysing: false, isSample: false,
+  checked: false, // true once the second pass has confirmed the grades
 };
 
 const $ = (s) => document.querySelector(s);
@@ -212,7 +214,7 @@ function loadGame(pgn, { sample = false, keepSide = false } = {}) {
   S.firstColorOffset = moves[0].color === 'b' ? 1 : 0;
   S.pos = new Array(S.fens.length).fill(null);
   S.grade = new Array(S.fens.length).fill(null);
-  S.line = null; S.ply = 0;
+  S.line = null; S.ply = 0; S.checked = false;
   if (!keepSide) {
     const me = store.get('cl:me');
     const meL = me ? String(me).toLowerCase() : '', wL = String(headers.White || '').toLowerCase(), bL = String(headers.Black || '').toLowerCase();
@@ -237,7 +239,7 @@ async function analyse(gen) {
   const key = 'cl:i:' + S.depth + ':' + hash(S.fens.join('|'));
   const cached = store.get(key);
   if (cached && cached.length === S.fens.length) {
-    S.pos = cached; S.analysing = false; grade(); renderAll(); return;
+    S.pos = cached; S.analysing = false; S.checked = true; grade(); renderAll(); return;
   }
   if (!engine) engine = new Engine();
   if (S.engineError) { renderAll(); return; }
@@ -262,6 +264,7 @@ async function analyse(gen) {
   renderAll();
   await deepen(gen);
   if (gen !== S.gen) return;
+  S.checked = true;
   store.set(key, S.pos);
   renderAll();
 }
@@ -522,7 +525,7 @@ function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; ren
 
 function renderAll() {
   if (!S.fens.length) return;
-  renderMeta(); renderBoard(); renderPlayers(); renderNow(); renderSummary(); renderMoments(); renderMoves(); drawGraph();
+  renderMeta(); renderBoard(); renderPlayers(); renderNow(); renderSummary(); renderMoments(); renderCardButton(); renderMoves(); drawGraph();
 }
 
 function curFen() { return S.line ? S.line.fens[S.line.idx] : S.fens[S.ply]; }
@@ -550,13 +553,13 @@ const PIECES = (() => {
     sym('wb', b(W, K)) + sym('bb', b(B, L)) + sym('wq', q(W, K)) + sym('bq', q(B, L)) + sym('wk', k(W, K)) + sym('bk', k(B, L, true));
 })();
 
-function xy(sq) {
+function xy(sq, flip = S.flip) {
   const f = sq.charCodeAt(0) - 97, r = +sq[1] - 1;
-  const col = S.flip ? 7 - f : f, row = S.flip ? r : 7 - r;
+  const col = flip ? 7 - f : f, row = flip ? r : 7 - r;
   return { x: col * 100, y: row * 100 };
 }
-function arrow(from, to, color, opacity = 0.85) {
-  const a = xy(from), b = xy(to);
+function arrow(from, to, color, opacity = 0.85, flip = S.flip) {
+  const a = xy(from, flip), b = xy(to, flip);
   const ax = a.x + 50, ay = a.y + 50, bx = b.x + 50, by = b.y + 50;
   const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
   if (L < 1) return '';
@@ -898,6 +901,80 @@ function tryLoad(pgn, sample = false) {
 async function readFile(f) { if (!f) return; const t = await f.text(); $('#pgnIn').value = t; submit(t); }
 
 
+/* ---------------------------------------------------------- blunder card */
+// The player's own blunders and mistakes, costliest first. None on the sample: that isn't the visitor's game.
+function cardMoves() {
+  if (!S.sideKnown || S.isSample || !S.checked) return [];
+  const list = [];
+  S.grade.forEach((g, i) => { if (g && ['mistake', 'blunder'].includes(g.k) && S.moves[i - 1].color === S.side) list.push(i); });
+  return list.sort((a, b) => S.grade[b].drop - S.grade[a].drop);
+}
+function renderCardButton() {
+  const list = cardMoves();
+  $('#cardBtn').hidden = !list.length;
+  if (list.length) $('#cardBtn').textContent = `Make a card of my worst ${S.grade[list[0]].k}`;
+}
+// Whoever sees the card didn't play the game, so its reason names White and Black instead of "you".
+function cardReason(i) {
+  const known = S.sideKnown;
+  S.sideKnown = false;
+  try { return coach(i).why[0] || ''; } finally { S.sideKnown = known; }
+}
+function cardData(i, worst) {
+  const g = S.grade[i], m = S.moves[i - 1], P = S.pos[i - 1], flip = m.color === 'b';
+  const board = [];
+  new Chess(m.after).board().flat().forEach((p) => { if (p) board.push({ id: p.color + p.type, ...xy(p.square, flip) }); });
+  return {
+    kind: g.k, title: `My ${worst ? 'worst ' : ''}${g.k}, move ${moveNum(i)}`, move: m.san, symbol: SYM[g.k],
+    before: Math.round(g.wb), after: Math.round(g.wa), better: `${sanOf(m.before, P.best)} was better`, why: cardReason(i),
+    board, pieces: PIECES, arrow: arrow(P.best.slice(0, 2), P.best.slice(2, 4), '#2e9a5b', 0.85, flip), from: xy(m.from, flip), to: xy(m.to, flip),
+  };
+}
+let card = null; // { file, url } of the picture on show
+let cardRun = 0;
+async function showCard(i) {
+  const run = ++cardRun, list = cardMoves(), d = cardData(i, i === list[0]);
+  const say = $('#cardNote'), img = $('#cardImg');
+  // The picture has to exist before the tap: phones only open the share sheet straight from one.
+  $('#cardShare').disabled = $('#cardSave').disabled = true;
+  try {
+    const blob = await drawCard(d);
+    if (run !== cardRun) return;
+    if (card) URL.revokeObjectURL(card.url);
+    const name = `debrief-chess-${d.kind}-${moveNum(i)}-${S.moves[i - 1].san.replace(/[^\w-]/g, '')}.png`;
+    card = { file: new File([blob], name, { type: 'image/png' }), url: URL.createObjectURL(blob) };
+    img.src = card.url;
+    img.alt = `${d.title}: ${d.move}${d.symbol}. My winning chances fell from ${d.before}% to ${d.after}%. ${d.better}. ${d.why}`;
+    say.textContent = 'Sized for a full-screen TikTok post. No player names on it.';
+    const canShare = !!(navigator.canShare && navigator.canShare({ files: [card.file] }));
+    $('#cardShare').hidden = !canShare;
+    $('#cardSave').classList.toggle('primary', !canShare);
+    $('#cardShare').disabled = $('#cardSave').disabled = false;
+  } catch {
+    if (run === cardRun) say.textContent = 'This browser couldn’t draw the card. Try another browser.';
+  }
+}
+function openCard() {
+  const list = cardMoves();
+  if (!list.length) return;
+  $('#cardPick').innerHTML = list.map((i) => `<option value="${i}">${esc(moveLabel(i))} · ${LABEL[S.grade[i].k].toLowerCase()}, −${Math.round(S.grade[i].drop)}%</option>`).join('');
+  $('#cardPick').hidden = list.length < 2;
+  $('#cardImg').removeAttribute('src'); $('#cardImg').alt = '';
+  $('#cardNote').textContent = 'Drawing the card…';
+  $('#cardSheet').showModal();
+  showCard(list[0]);
+}
+async function shareCard() {
+  try { await navigator.share({ files: [card.file] }); }
+  catch (e) { if (e.name !== 'AbortError') $('#cardNote').textContent = 'Sharing didn’t open. Save the image and post it from your photos.'; }
+}
+function saveCard() {
+  const a = document.createElement('a');
+  a.href = card.url; a.download = card.file.name;
+  document.body.append(a); a.click(); a.remove();
+  $('#cardNote').textContent = 'Image saved.';
+}
+
 /* ------------------------------------------------- hosted-site features */
 // The username import and the "wrong explanation" reports need the site's own /api functions.
 // Where they don't exist (claude.ai preview, a plain file server), both stay hidden.
@@ -1049,6 +1126,7 @@ function revealMove() {
     else if (t.dataset.game) tryLoad(pending[+t.dataset.game]);
   });
   document.addEventListener('keydown', (e) => {
+    if ($('#cardSheet').open) return; // the dialog handles its own keys
     if ($('#sheet').classList.contains('open')) {
       if (e.key === 'Escape') closeSheet();
       if (e.key === 'Tab') { const f = [...$('#sheet').querySelectorAll('button,textarea,input,select,label.drop')].filter((x) => !x.hidden && x.offsetParent); const a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } }
@@ -1101,6 +1179,14 @@ function revealMove() {
   drop.addEventListener('drop', (e) => readFile(e.dataTransfer.files[0]));
   drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#file').click(); } });
   drop.tabIndex = 0;
+
+  // blunder card
+  $('#cardBtn').onclick = openCard;
+  $('#cardPick').onchange = (e) => showCard(+e.target.value);
+  $('#cardShare').onclick = shareCard;
+  $('#cardSave').onclick = saveCard;
+  $('#cardClose').onclick = () => $('#cardSheet').close();
+  $('#cardSheet').addEventListener('click', (e) => { if (e.target.id === 'cardSheet') e.target.close(); });
 
   // start
   detectApi();
