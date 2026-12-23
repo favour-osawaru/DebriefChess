@@ -12,6 +12,7 @@ Free chess game review that explains your mistakes in plain English. Stockfish r
 | `functions/api/feedback.js` | `POST /api/feedback` stores a "This explanation is wrong" report. `GET /api/feedback` lists the newest 100 (owner only). |
 | `functions/api/health.js` | `GET /api/health` — tells the page which hosted features are on. |
 | `src/app.js` | Source for `public/app.js`. Edit this, then run `npm run build`. |
+| `src/card.js` | Draws the shareable “my worst blunder” picture in the player's browser. Bundled into `public/app.js`. |
 | `test/` | `npm test` runs the API tests with Chess.com and Lichess mocked. |
 
 The page works without the functions too (for example as a plain file or in the claude.ai preview). The username import and the report button then stay hidden.
