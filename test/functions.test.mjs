@@ -57,6 +57,24 @@ test('games: Lichess NDJSON, variants dropped, anonymous AI opponent handled', a
   assert.equal(calls[0].accept, 'application/x-ndjson');
 });
 
+test('games: max limits the list, looks back through older months, and says whether more exist', async () => {
+  installFetch();
+  const get1 = async (q) => (await games.onRequestGet(get('/api/games?user=favour_e&' + q))).json();
+  let j = await get1('site=chesscom&max=1');
+  assert.equal(j.games.length, 1); assert.equal(j.more, true);
+  assert.equal(calls.length, 2, 'stops at the first month once it has enough');
+  j = await get1('site=chesscom&max=2');
+  assert.equal(j.games.length, 2); assert.equal(j.more, true, 'an unread older month counts as more');
+  j = await get1('site=chesscom&max=50');
+  assert.equal(j.games.length, 3); assert.equal(j.more, false);
+  j = await get1('site=lichess&max=1');
+  assert.equal(j.games.length, 1); assert.equal(j.more, true);
+  installFetch();
+  j = await get1('site=lichess&max=9999');
+  assert.equal(j.more, false);
+  assert.match(calls[0].url, /[?&]max=110&/, 'capped at 100 games');
+});
+
 const post = (body, env) => ({ request: new Request('https://debriefchess.com/api/feedback', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }), env });
 const good = { v: '1.0.0', game: 'abc', ply: 17, move: '9. a3', uci: 'a2a3', fen: 'r1bqkb1r/8/8/8/8/8/8/R3K2R w KQkq - 0 9', grade: 'blunder', drop: 26.4, depth: 16, best: 'c4b3', pv: ['c4b3', 'c7c6', 'not-a-move'], text: 'Bb3 was better.', pgn: 'SHOULD NOT BE STORED', white: 'secret name' };
 

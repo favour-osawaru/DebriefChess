@@ -8,7 +8,7 @@ Free chess game review that explains your mistakes in plain English. Stockfish r
 | --- | --- |
 | `public/` | The website. Cloudflare serves these files as they are. |
 | `public/_headers` | Caching and security headers for Cloudflare. |
-| `functions/api/games.js` | `GET /api/games?site=chesscom\|lichess&user=NAME` — fetches a player's 20 most recent standard games. Runs on Cloudflare so the browser doesn't hit Chess.com's CORS block, and sends a User-Agent with your contact address. |
+| `functions/api/games.js` | `GET /api/games?site=chesscom\|lichess&user=NAME&max=20` — fetches a player’s most recent standard games, 20 by default and up to 100. Runs on Cloudflare so the browser doesn't hit Chess.com's CORS block, and sends a User-Agent with your contact address. |
 | `functions/api/feedback.js` | `POST /api/feedback` stores a "This explanation is wrong" report. `GET /api/feedback` lists the newest 100 (owner only). |
 | `functions/api/health.js` | `GET /api/health` — tells the page which hosted features are on. |
 | `src/app.js` | Source for `public/app.js`. Edit this, then run `npm run build`. |

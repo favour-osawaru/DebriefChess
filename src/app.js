@@ -466,7 +466,8 @@ function coach(i) {
   const why = [];
 
   const R = P.afterBest || P;
-  const score = `With ${best}, ${who(me)} ${vb(me, 'stays', 'stay')} ${adv(povCp(R, me), povMate(R, me))}. After ${m.san}, ${who(me)} ${vb(me, 'is', 'are')} ${adv(povCp(A, me), povMate(A, me))}.`;
+  const withBest = best.endsWith('#') ? `${best} was checkmate.` : `With ${best}, ${who(me)} ${vb(me, 'stays', 'stay')} ${adv(povCp(R, me), povMate(R, me))}.`;
+  const score = `${withBest} After ${m.san}, ${who(me)} ${vb(me, 'is', 'are')} ${adv(povCp(A, me), povMate(A, me))}.`;
 
   // 1. What the played move allowed
   const played = tally(m.before, [uciOf(m), ...(A.pv || [])], me, 10);
@@ -504,7 +505,8 @@ function coach(i) {
   } else {
     const eff = effect(m.before, best, me);
     if (eff) why.push(`${best} is stronger, ${eff}.`);
-    else if (!why.some((w) => /, (taking|attacking|with|castling|pulling)| wins? /.test(w))) why.push('The difference is about position, not a tactic. Tap the moves below to see the engine’s plan.');
+    // A forced mate on either side is never "about position".
+    else if (![P, A, R].some((p) => p.mate != null) && !why.some((w) => /, (taking|attacking|with|castling|pulling)| wins? /.test(w))) why.push('The difference is about position, not a tactic. Tap the moves below to see the engine’s plan.');
   }
   if (bt && (bt.won || bt.mate || bt.eff) && !(bestT.net >= 0.9 && bestT.won.length) && !(pm != null && pm > 0)) {
     const ans = P.pv && P.pv[1] ? playLine(m.before, P.pv.slice(0, 2), me, 2, false).sans[1] : '';
@@ -652,7 +654,8 @@ function sidePrompt() {
 function renderNow() {
   const el = $('#now');
   renderNowInner(el);
-  if (!S.sideKnown && !S.line) el.insertAdjacentHTML('afterbegin', sidePrompt());
+  // Ask first on the start screen; on a move, the explanation comes before the question.
+  if (!S.sideKnown && !S.line) el.insertAdjacentHTML(S.ply ? 'beforeend' : 'afterbegin', sidePrompt());
 }
 function renderNowInner(el) {
   const total = S.fens.length, n = S.pos.filter(Boolean).length;
@@ -691,8 +694,9 @@ function renderNowInner(el) {
   }
   const c = coach(S.ply);
   el.innerHTML = `<h2>${esc(moveLabel(S.ply))} <span class="badge ${g.k}">${LABEL[g.k]}${SYM[g.k] && g.k !== 'best' ? ' ' + SYM[g.k] : ''}</span></h2>
-    <p class="lead">${esc(c.lead)}</p>${c.score ? `<p class="score">${esc(c.score)}</p>` : ''}
+    <p class="lead">${esc(c.lead)}</p>
     ${c.why.length ? `<h4>Why</h4><ul class="why">${c.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+    ${c.score ? `<p class="score">${esc(c.score)}</p>` : ''}
     ${flagged && RULE[g.reason] ? `<p class="rule">${RULE[g.reason]}</p>` : ''}${flagged && S.api && S.api.feedback ? reportButton(S.ply) : ''}${better}${prog}`;
 }
 
@@ -838,22 +842,51 @@ function annotatedPgn() {
 
 /* ----------------------------------------------------------------- sheet */
 let pending = [];
-function openSheet() { $('#sheet').classList.add('open'); $('#err').textContent = ''; $('#games').hidden = true; $('#games').innerHTML = ''; setTimeout(() => (S.api && S.api.import ? $('#uname') : $('#pgnIn')).focus(), 30); }
-function closeSheet() { $('#sheet').classList.remove('open'); $('#games').hidden = true; $('#newBtn').focus(); }
+function openSheet() { $('#sheet').classList.add('open'); $('#err').textContent = ''; hidePicker(); setTimeout(() => (S.api && S.api.import ? $('#uname') : $('#pgnIn')).focus(), 30); }
+function closeSheet() { $('#sheet').classList.remove('open'); hidePicker(); $('#newBtn').focus(); }
+// Choosing a game is its own step: the list takes over the sheet instead of sharing it with the import form.
+let found = null; // the username lookup behind the list: { site, user, label, count }
+function showPicker(title, note, rows) {
+  $('#sheet').classList.add('picking');
+  $('#sheetTitle').textContent = title;
+  $('#gamesNote').textContent = note;
+  $('#games').innerHTML = rows.map((r, i) => `<button data-game="${i}">${r.side ? `<span class="dot ${r.side}"></span>` : ''}<span class="g-main"><span class="g-name">${esc(r.name)}</span><span class="g-sub">${esc(r.sub.filter(Boolean).join(' · '))}</span></span><span class="g-res">${esc(r.result)}</span></button>`).join('');
+  $('#picker').hidden = false;
+  $('#perPage').hidden = $('#moreRow').hidden = !found;
+  $('#gameScroll').scrollTop = 0;
+  $('#sheetTitle').focus();
+}
+function hidePicker() {
+  found = null;
+  $('#sheet').classList.remove('picking');
+  $('#sheetTitle').textContent = 'Review a game';
+  $('#picker').hidden = true; $('#games').innerHTML = '';
+}
+function gameRow(g, me) {
+  const side = String(g.black || '').toLowerCase() === String(me).toLowerCase() ? 'b' : 'w';
+  const win = side === 'w' ? '1-0' : '0-1', loss = side === 'w' ? '0-1' : '1-0';
+  const d = g.date ? new Date(g.date) : null;
+  return {
+    side, name: side === 'w' ? g.black : g.white,
+    sub: [`As ${sideName(side)}`, cap1(g.speed || ''), d && !isNaN(d) ? d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''],
+    result: g.result === win ? 'Won' : g.result === loss ? 'Lost' : g.result === '½-½' ? 'Draw' : '',
+  };
+}
 function submit(text) {
   text = (text || '').trim();
   if (!text) { $('#err').textContent = 'Paste a PGN or choose a file first.'; return; }
   const games = splitGames(text);
-  $('#err').textContent = ''; $('#games').hidden = true;
+  $('#err').textContent = '';
   if (games.length > 1) {
     pending = games;
-    const list = $('#games');
-    list.hidden = false;
-    list.innerHTML = `<p style="margin:0;color:var(--muted);font-size:14px">This file has ${games.length} games. Pick one:</p>` + games.map((g, i) => {
-      const w = (g.match(/\[White "([^"]*)"/) || [])[1] || 'White', b = (g.match(/\[Black "([^"]*)"/) || [])[1] || 'Black';
-      const r = (g.match(/\[Result "([^"]*)"/) || [])[1] || '', d = (g.match(/\[(?:UTC)?Date "([^"]*)"/) || [])[1] || '';
-      return `<button data-game="${i}">${esc(w)} vs ${esc(b)} <span style="color:var(--muted)">· ${esc(r)} ${esc(d)}</span></button>`;
-    }).join('');
+    showPicker('Pick a game', `This file has ${games.length} games.`, games.map((g) => {
+      const tag = (re) => (g.match(re) || [])[1] || '';
+      return {
+        name: `${tag(/\[White "([^"]*)"/) || 'White'} vs ${tag(/\[Black "([^"]*)"/) || 'Black'}`,
+        sub: [tag(/\[(?:UTC)?Date "([^"]*)"/).replace(/[.?]+$/, '')],
+        result: tag(/\[Result "([^"]*)"/).replace('1/2-1/2', '½-½').replace('*', ''),
+      };
+    }));
     return;
   }
   tryLoad(games[0]);
@@ -909,40 +942,85 @@ async function detectApi() {
     renderAll();
   } catch { /* no API on this host */ }
 }
+const MAX_LOAD = 100; // same cap as /api/games
+async function fetchGames({ site, user, label, count }) {
+  const r = await fetch(`/api/games?site=${site}&user=${encodeURIComponent(user)}&max=${count}`, { headers: { accept: 'application/json' } });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 404) throw new Error(`No ${label} player called ${user}. Check the spelling.`);
+  if (!r.ok) throw new Error(j.message || `Couldn’t reach ${label} right now. Try again, or paste a PGN instead.`);
+  return j;
+}
+function listFound(j) {
+  const me = j.user || found.user, n = j.games.length;
+  pending = j.games.map((g) => g.pgn);
+  showPicker('Pick a game', `${me}’s last ${n === 1 ? 'game' : n + ' games'} on ${found.label}`, j.games.map((g) => gameRow(g, me)));
+  const full = found.count >= MAX_LOAD;
+  $('#loadMore').hidden = !j.more || full;
+  $('#loadMore').textContent = `Load ${Math.min(+$('#perPage').value, MAX_LOAD - found.count)} more`;
+  $('#listEnd').textContent = !j.more ? 'No older games found.' : full ? `That’s the most this list can load. For an older game, go back and paste its PGN.` : '';
+}
+// Reload the open list with a new total. "more" keeps your place; a new amount starts again from the top.
+async function reload(count, more) {
+  const look = found, before = $('#games').children.length, top = $('#gameScroll').scrollTop;
+  const btn = $('#loadMore'), sel = $('#perPage'), label = btn.textContent;
+  $('#err').textContent = '';
+  btn.disabled = sel.disabled = true; btn.textContent = 'Loading…';
+  try {
+    const j = await fetchGames({ ...look, count });
+    if (found !== look) return; // went back, closed, or picked a game meanwhile
+    look.count = count;
+    listFound(j);
+    if (more) { $('#gameScroll').scrollTop = top; const next = $('#games').children[before]; if (next) next.focus({ preventScroll: true }); }
+  } catch (e) {
+    if (found !== look) return;
+    btn.textContent = label;
+    $('#err').textContent = e.message || 'Something went wrong.';
+  } finally {
+    btn.disabled = sel.disabled = false;
+  }
+}
 async function findGames() {
   const site = $('#site').value === 'lichess' ? 'lichess' : 'chesscom';
   const user = $('#uname').value.trim();
   const label = site === 'lichess' ? 'Lichess' : 'Chess.com';
   if (!/^[A-Za-z0-9_-]{2,30}$/.test(user)) { $('#err').textContent = 'Enter your username: letters, numbers, hyphens and underscores only.'; return; }
   const btn = $('#findBtn');
-  $('#err').textContent = ''; $('#games').hidden = true;
+  $('#err').textContent = '';
   btn.disabled = true; btn.textContent = 'Finding…';
   try {
-    const r = await fetch(`/api/games?site=${site}&user=${encodeURIComponent(user)}`, { headers: { accept: 'application/json' } });
-    const j = await r.json().catch(() => ({}));
-    if (r.status === 404) throw new Error(`No ${label} player called ${user}. Check the spelling.`);
-    if (!r.ok) throw new Error(j.message || `Couldn’t reach ${label} right now. Try again, or paste a PGN instead.`);
+    const look = { site, user, label, count: +$('#perPage').value };
+    const j = await fetchGames(look);
     store.set('cl:user', { site, user });
     if (!j.games || !j.games.length) { $('#err').textContent = `No recent standard games found for ${user} on ${label}.`; return; }
     store.set('cl:me', j.user || user);
-    pending = j.games.map((g) => g.pgn);
-    const list = $('#games');
-    list.hidden = false;
-    list.innerHTML = `<p style="margin:0;color:var(--muted);font-size:14px">${j.games.length} recent games on ${label}. Pick one:</p>` + j.games.map((g, i) =>
-      `<button data-game="${i}">${esc(g.white)} vs ${esc(g.black)} <span style="color:var(--muted)">· ${esc(g.result || '')} · ${esc(g.speed || '')} · ${esc((g.date || '').slice(0, 10))}</span></button>`).join('');
+    if (!$('#sheet').classList.contains('open')) return; // closed while the lookup was running
+    found = look;
+    listFound(j);
   } catch (e) {
     $('#err').textContent = e.message || 'Something went wrong.';
   } finally {
     btn.disabled = false; btn.textContent = 'Find my games';
   }
 }
-// On phones the board scrolls away when you tap something lower on the page; bring it back (DEF-06).
-function revealBoard() {
-  if (innerWidth > 900) return;
-  const r = $('#boardwrap').getBoundingClientRect();
-  if (r.top < 70 || r.bottom > innerHeight - 90) {
-    $('#stage').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+// Tapping a move lower on the page leaves the board or its explanation off screen; bring both back (DEF-06).
+function revealMove() {
+  const rect = (el) => el.getBoundingClientRect();
+  const gap = 12, top = rect($('.top')).bottom + gap;
+  const text = rect($('#now .why') || $('#now .lead') || $('#now h2'));
+  const board = rect($('#boardwrap'));
+  const stacked = innerWidth <= 900;
+  const bottom = (stacked ? rect($('.controls')).top : innerHeight) - gap;
+  let by;
+  if (stacked) {
+    if (board.top >= top && text.bottom <= bottom) return;
+    // Start at the player's name, then scroll on until the reasons fit, but never past the top of the board.
+    by = Math.min(Math.max(rect($('#pTop')).top - top, text.bottom - bottom), board.top - top);
+  } else {
+    // The board is sticky here, so only the card has to move.
+    if (rect($('#now')).top >= top && text.bottom <= bottom) return;
+    by = rect($('#now')).top - top;
   }
+  scrollBy({ top: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 /* ---------------------------------------------------------------- events */
@@ -964,7 +1042,7 @@ function revealBoard() {
     if (t.id === 'backGame') { const b = S.line.base; go(b); return; }
     if (t.dataset.report) { sendReport(+t.dataset.report); return; }
     // Check where the tap came from before go() redraws the list and detaches this button.
-    if (t.dataset.ply) { const fromList = !!t.closest('#moments, #moves'); go(+t.dataset.ply); if (fromList) revealBoard(); }
+    if (t.dataset.ply) { const fromList = !!t.closest('#moments, #moves'); go(+t.dataset.ply); if (fromList) revealMove(); }
     else if (t.dataset.pv) openLine(+t.dataset.pv);
     else if (t.dataset.li) { S.line.idx = +t.dataset.li; renderAll(); }
     else if (t.dataset.side) { S.side = t.dataset.side; S.sideKnown = true; S.flip = S.side === 'b'; store.set('cl:me', S.headers[S.side === 'w' ? 'White' : 'Black'] || null); renderAll(); }
@@ -1009,6 +1087,10 @@ function revealBoard() {
   $('#findBtn').onclick = findGames;
   $('#uname').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); findGames(); } });
   $('#closeSheet').onclick = closeSheet;
+  const per = store.get('cl:per'); if ([20, 25, 50].includes(per)) $('#perPage').value = String(per);
+  $('#perPage').onchange = (e) => { store.set('cl:per', +e.target.value); reload(+e.target.value, false); };
+  $('#loadMore').onclick = () => reload(Math.min(MAX_LOAD, found.count + +$('#perPage').value), true);
+  $('#pickBack').onclick = () => { $('#err').textContent = ''; hidePicker(); (S.api && S.api.import ? $('#uname') : $('#pgnIn')).focus(); };
   $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
   $('#goBtn').onclick = () => submit($('#pgnIn').value);
   $('#sampleBtn').onclick = () => tryLoad(SAMPLE, true);
