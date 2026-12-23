@@ -11,9 +11,13 @@ Free chess game review that explains your mistakes in plain English. Stockfish r
 | `functions/api/games.js` | `GET /api/games?site=chesscom\|lichess&user=NAME&max=20` — fetches a player’s most recent standard games, 20 by default and up to 100. Runs on Cloudflare so the browser doesn't hit Chess.com's CORS block, and sends a User-Agent with your contact address. |
 | `functions/api/feedback.js` | `POST /api/feedback` stores a "This explanation is wrong" report. `GET /api/feedback` lists the newest 100 (owner only). |
 | `functions/api/health.js` | `GET /api/health` — tells the page which hosted features are on. |
-| `src/app.js` | Source for `public/app.js`. Edit this, then run `npm run build`. |
+| `src/app.js` | The review screen and the entry point for `public/app.js`. After editing anything in `src/`, run `npm run build`. |
+| `src/training.js` | The Training screen: patterns, plan, puzzles, progress and warm-up. |
+| `src/patterns.js` | How patterns, weekly trends and puzzle scheduling are worked out. Pure logic, covered by tests. |
+| `src/scan.js` | Reads a batch of games with Stockfish in the background. |
+| `src/core.js`, `src/engine.js`, `src/board.js` | Chess helpers, the Stockfish worker and board drawing, shared by both screens. |
 | `src/card.js` | Draws the shareable “my worst blunder” picture in the player's browser. Bundled into `public/app.js`. |
-| `test/` | `npm test` runs the API tests with Chess.com and Lichess mocked. |
+| `test/` | `npm test` runs the API tests, with Chess.com and Lichess mocked, and the training logic tests. |
 
 The page works without the functions too (for example as a plain file or in the claude.ai preview). The username import and the report button then stay hidden.
 
@@ -46,6 +50,10 @@ curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" https://debriefchess.com/api/fe
 
 Each report has the position (`fen`), the move, the grade, the engine's line and the exact card text. Load the FEN into the site's analysis or any board to check it. Reports never include the PGN or player names, and expire after a year.
 
+## Training data
+
+Training reads a player's recent games at a fixed engine depth, so weeks can be compared with each other. Results are kept in the browser's local storage, per player, for the newest 300 games. Nothing is sent to the server, so clearing site data or changing device starts training over.
+
 ## Free-plan limits
 
 - Static files: free and unlimited.
@@ -55,9 +63,9 @@ Each report has the position (`fen`), the move, the grade, the engine's line and
 ## Develop locally
 
 ```sh
-npm install        # esbuild and chess.js, only needed to rebuild app.js
+npm install        # esbuild and chess.js, needed to rebuild app.js and run the tests
 npm run build      # src/app.js → public/app.js
-npm test           # API tests, offline
+npm test           # API and training tests, offline
 npx wrangler pages dev public   # optional: full local site with functions
 ```
 
